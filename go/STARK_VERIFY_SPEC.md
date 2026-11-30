@@ -2,7 +2,7 @@
 
 Specification of the RISC0 succinct-receipt verifier (`risc0_zkp::verify`) as implemented by this
 circuit, derived from risc0 v3.0.5 (`github.com/blocksmithy/risc0`, tag `v3.0.5-bls.1`) and re-pinned to
-risc0 v3.1.0 (fork branch `bls-3.1.0`; the `zkp/src/verify/` code cited below is unchanged between the
+risc0 v3.1.0 (fork tag `v3.1.0-bls.1`; the `zkp/src/verify/` code cited below is unchanged between the
 two, only the recursion constraint tables changed). Trace field is
 BabyBear `p=0x78000001`, extension `Fp4 = F_p[X]/(X^4+11)`. Transcript hash = Poseidon over
 BLS12-381 Fr (t=3 sponge), already implemented in `go/hash/poseidon_bls/`.

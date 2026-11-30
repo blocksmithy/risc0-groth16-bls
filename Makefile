@@ -10,8 +10,8 @@ GODIR   := go
 PREFIX  ?= $(HOME)/.local/bin
 
 # Path to the risc0 clone holding the armed fixture-dump test (override with RISC0_CLONE=...).
-# local checkout of the risc0 fork (risc0 v3.1.0 based; branch bls-3.1.0 until tagged):
-# git clone -b bls-3.1.0 https://github.com/blocksmithy/risc0 ../risc0-poseidon-bls
+# local checkout of the risc0 fork (tag v3.1.0-bls.1 = risc0 v3.1.0 + the BLS additions):
+# git clone -b v3.1.0-bls.1 https://github.com/blocksmithy/risc0 ../risc0-poseidon-bls
 RISC0_CLONE ?= ../risc0-poseidon-bls
 
 all: verify-constants build lint test ## default sanity sweep

@@ -21,8 +21,8 @@ fi
 rm -f "$tmp_go"; echo "ok: poseidon_bls Go constants match vendored reference"; ok=$((ok+1))
 
 # 2. poseidon_bls Rust constants (in the risc0 clone) == freshly generated.
-# local checkout of the risc0 fork (risc0 v3.1.0 based; branch bls-3.1.0 until tagged):
-# git clone -b bls-3.1.0 https://github.com/blocksmithy/risc0 ../risc0-poseidon-bls
+# local checkout of the risc0 fork (tag v3.1.0-bls.1 = risc0 v3.1.0 + the BLS additions):
+# git clone -b v3.1.0-bls.1 https://github.com/blocksmithy/risc0 ../risc0-poseidon-bls
 RISC0_CLONE="${RISC0_CLONE:-../risc0-poseidon-bls}"
 rs_target="$RISC0_CLONE/risc0/zkp/src/core/hash/poseidon_bls/consts.rs"
 if [ -f "$rs_target" ]; then
@@ -50,7 +50,7 @@ fi
 ok=$((ok+1))
 
 # 4. Derived control id constant present and consistent across docs/source.
-# Source: risc0 v3.1.0 / BLS fork bls-3.1.0 (risc0/circuit/recursion/src/control_id.rs).
+# Source: risc0 v3.1.0 / BLS fork tag v3.1.0-bls.1 (risc0/circuit/recursion/src/control_id.rs).
 BLS_ID="acb4279b0e36f4c80040b8f019ebf13b751b6afeede44e5d320dbd3811e8070d"
 grep -q "$BLS_ID" PUBLIC_INPUTS.md || fail "BLS_IDENTITY_CONTROL_ID missing from docs"
 echo "ok: BLS_IDENTITY_CONTROL_ID present in docs"; ok=$((ok+1))
