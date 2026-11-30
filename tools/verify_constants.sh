@@ -21,7 +21,8 @@ fi
 rm -f "$tmp_go"; echo "ok: poseidon_bls Go constants match vendored reference"; ok=$((ok+1))
 
 # 2. poseidon_bls Rust constants (in the risc0 clone) == freshly generated.
-# local checkout of the risc0 fork: git clone -b v3.0.5-bls.1 https://github.com/blocksmithy/risc0 ../risc0-poseidon-bls
+# local checkout of the risc0 fork (risc0 v3.1.0 based; branch bls-3.1.0 until tagged):
+# git clone -b bls-3.1.0 https://github.com/blocksmithy/risc0 ../risc0-poseidon-bls
 RISC0_CLONE="${RISC0_CLONE:-../risc0-poseidon-bls}"
 rs_target="$RISC0_CLONE/risc0/zkp/src/core/hash/poseidon_bls/consts.rs"
 if [ -f "$rs_target" ]; then
@@ -49,12 +50,25 @@ fi
 ok=$((ok+1))
 
 # 4. Derived control id constant present and consistent across docs/source.
-BLS_ID="5b53e73e4d7c7a440567053460d07f582c62b6b9dafd1cb6e116092068409368"
+# Source: risc0 v3.1.0 / BLS fork bls-3.1.0 (risc0/circuit/recursion/src/control_id.rs).
+BLS_ID="acb4279b0e36f4c80040b8f019ebf13b751b6afeede44e5d320dbd3811e8070d"
 grep -q "$BLS_ID" PUBLIC_INPUTS.md || fail "BLS_IDENTITY_CONTROL_ID missing from docs"
 echo "ok: BLS_IDENTITY_CONTROL_ID present in docs"; ok=$((ok+1))
 
 # 4b. Claim/control binding constants in go/stark/claim.go derive from the pinned risc0 digests.
-ALLOWED_CR="a54dc85ac99f851c92d7c96d7318af41dbe7c0194edfcc37eb4d422a998c1f56"
+ALLOWED_CR="e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d"
+# Re-extract both digests from the pinned clone's control_id.rs (gated on the clone, like the other
+# clone checks): the hardcoded pins above must equal the source.
+ctl="$RISC0_CLONE/risc0/circuit/recursion/src/control_id.rs"
+if [ -f "$ctl" ]; then
+  src_cr="$(grep -A1 'pub const ALLOWED_CONTROL_ROOT: Digest' "$ctl" | grep -o '[0-9a-f]\{64\}' | head -1)"
+  src_bls="$(grep -A1 'pub const BLS_IDENTITY_CONTROL_ID: Digest' "$ctl" | grep -o '[0-9a-f]\{64\}' | head -1)"
+  [ "$src_cr" = "$ALLOWED_CR" ] || fail "ALLOWED_CONTROL_ROOT pin $ALLOWED_CR != $ctl ($src_cr)"
+  [ "$src_bls" = "$BLS_ID" ] || fail "BLS_IDENTITY_CONTROL_ID pin $BLS_ID != $ctl ($src_bls)"
+  echo "ok: ALLOWED_CONTROL_ROOT + BLS_IDENTITY_CONTROL_ID pins match the clone's control_id.rs"; ok=$((ok+1))
+else
+  echo "skip: control_id.rs re-extraction (risc0 clone missing)"
+fi
 python3 - "$ALLOWED_CR" "$BLS_ID" <<'PY' || fail "claim.go control constants do not match risc0 digests"
 import re, struct, sys
 allowed_cr, bls_id = sys.argv[1], sys.argv[2]

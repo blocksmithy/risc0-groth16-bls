@@ -1,5 +1,5 @@
 # R1CS constraint counts (BLS12-381). Regenerate: make constraints-report.
-# Full verifier stark.VerifyReceipt (validity + FRI + 5-input claim binding, 50 queries) = 5,897,337 R1CS
+# Full verifier stark.VerifyReceipt (validity + FRI + 5-input claim binding, 50 queries) = 5,898,962 R1CS
 # (~25s compile; run `COMPILE_RECEIPT=1 go run ./cmd/constraints` to re-measure).
 # gadget                                   r1cs
 poseidon_bls.Permute (1 perm)                 246
@@ -18,5 +18,5 @@ stark.VerifyFRIQuery (full per-query FRI)    32223
 stark.EvalU (DEEP-ALI, 643 taps)           190374
 stark.ComputeCheck (DEEP-ALI check poly)    12232
 stark.ComboU+FriEvalTaps (DEEP query, goal0)   181180
-stark.PolyExt (DEEP-ALI validity, 12.4k steps)   926991
-stark.VerifyValidity (driver: transcript+ingest+V1)  1883779
+stark.PolyExt (DEEP-ALI validity, 12.4k steps)   928231
+stark.VerifyValidity (driver: transcript+ingest+V1)  1885404
