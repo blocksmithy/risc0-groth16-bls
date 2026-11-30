@@ -2,6 +2,11 @@
 //! (`groth16bls prove` over the identity_bls seal). gnark's own `groth16.Verify` accepts this
 //! proof; an independent Rust verifier that ALSO accepts it - and rejects tampered / wrong-public
 //! variants - demonstrates the equation is mirrored correctly (not merely accept-everything).
+//!
+//! `testdata/`: INSECURE dev key (`groth16bls setup --dev`) + proof of the committed seal for the
+//! risc0 v3.1.0 circuit (stark-to-snark-bls tag `v3.1.0-bls.1`, `ccs_sha256`
+//! 714955459003ba3ecdfad4b11136b78f1ff66ba9402501eec64c0fec5689f9e9). A fixed known-answer triple
+//! only; the same files replace `risc0/groth16/testdata/bls/` in the BLS fork.
 
 use groth16_bls_verify::{parse_proof, parse_public, parse_vk, verify, verify_cardano, Error};
 
