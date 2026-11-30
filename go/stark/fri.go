@@ -130,23 +130,39 @@ func VerifyFRIQuery(api frontend.API, f *bb.Field, pos0 frontend.Variable, goal0
 	for i := 0; i < 64; i++ {
 		polyBuf[i] = f.E4From(finalCoeffs[i], finalCoeffs[64+i], finalCoeffs[128+i], finalCoeffs[192+i])
 	}
-	xExt := f.E4From(xBase, f.Const(0), f.Const(0), f.Const(0))
-	f.E4AssertEq(PolyEval(f, polyBuf, xExt), goal)
+	f.E4AssertEq(PolyEvalBase(f, polyBuf, xBase), goal)
 }
 
 // PolyEval evaluates the Fp4 polynomial with the given coefficients at x:
 //
 //	tot = sum_i coeffs[i] * x^i
 //
-// matching risc0 verify/mod.rs `poly_eval` (used by FRI: the per-round fold evaluates the
-// inverse-NTT'd column at round.mix·inv_wk, and the final layer evaluates the final-coeffs
-// polynomial at gen^pos). Operates over the emulated BabyBear Fp4.
+// matching risc0 verify/mod.rs `poly_eval` (used by the per-round FRI fold, which evaluates the
+// inverse-NTT'd column at round.mix·inv_wk). Operates over the emulated BabyBear Fp4.
+//
+// RISC0 accumulates explicit powers (two Fp4 products per coefficient); this uses Horner,
+// Σ_{i<n} c_i·x^i = c_0 + x·(c_1 + x·(c_2 + … + x·c_{n-1})) (induction on n, distributivity), one Fp4
+// product per coefficient. Same value; equivalence with the power-sum form is checked by
+// TestOptimizedArithmeticMatchesOriginal and against RISC0's FRI trace by TestFriFoldReal.
 func PolyEval(f *bb.Field, coeffs []bb.E4, x bb.E4) bb.E4 {
-	mulX := f.E4One()
-	tot := f.E4Zero()
-	for _, c := range coeffs {
-		tot = f.E4Add(tot, f.E4Mul(c, mulX))
-		mulX = f.E4Mul(mulX, x)
+	n := len(coeffs)
+	tot := coeffs[n-1]
+	for i := n - 2; i >= 0; i-- {
+		tot = f.E4Add(f.E4Mul(tot, x), coeffs[i])
+	}
+	return tot
+}
+
+// PolyEvalBase is PolyEval at a BASE-field point x (the final FRI layer's gen^pos and the DEEP query
+// point in FriEvalTaps). Multiplying (a0,a1,a2,a3) by the lifted point (x,0,0,0) with the E4Mul
+// formula gives (a0·x, a1·x, a2·x, a3·x) - every NBETA reduction term is multiplied by 0 - which is
+// exactly E4ScalarMul: 4 base products instead of 16. Equivalence with PolyEval at the lifted point
+// is checked by TestOptimizedArithmeticMatchesOriginal.
+func PolyEvalBase(f *bb.Field, coeffs []bb.E4, x *bb.Elem) bb.E4 {
+	n := len(coeffs)
+	tot := coeffs[n-1]
+	for i := n - 2; i >= 0; i-- {
+		tot = f.E4Add(f.E4ScalarMul(tot, x), coeffs[i])
 	}
 	return tot
 }

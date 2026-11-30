@@ -78,7 +78,7 @@ func FriEvalTaps(f *bb.Field, comboU []bb.E4, checkRow []*bb.Elem, xBase *bb.Ele
 	ret := f.E4Zero()
 	for i := 0; i < comboCount; i++ {
 		coeffs := comboU[tapsTable.ComboBegin[i]:tapsTable.ComboBegin[i+1]]
-		num := f.E4Sub(tot[i], PolyEval(f, coeffs, x))
+		num := f.E4Sub(tot[i], PolyEvalBase(f, coeffs, xBase)) // x is the lifted base point xBase
 		divisor := f.E4One()
 		for _, b := range tapsTable.ComboTaps[tapsTable.ComboBegin[i]:tapsTable.ComboBegin[i+1]] {
 			zb := f.E4ScalarMulConst(z, powOf(b)) // z · back_one^b
