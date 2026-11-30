@@ -81,12 +81,14 @@ embedded vk, and downloads the proving key + constraint system from the ceremony
 SHA-256-verified against the manifest, then cached in `~/.risc0/groth16-bls/`). `--key NAME` selects a
 different key-set; `--keys DIR` uses a custom keys directory.
 
-The active key is **`small-ceremony-2026-06`** - a 10-participant Phase-2 MPC ceremony sealed with a
-Cardano mainnet block-hash beacon. The proving key, all 10 contribution blobs, the transcript, and a
-one-command re-verify procedure are published as a
-[release](https://github.com/blocksmithy/risc0-groth16-bls/releases/tag/keys-small-ceremony-2026-06),
-so anyone can reproduce the verifying key independently. (A larger ceremony is planned; switching keys
-is a one-line manifest change.)
+**There is currently no active key-set: `prove` fails closed until a new ceremony is run.** The
+previous key-set, **`small-ceremony-2026-06`** (a 10-participant Phase-2 MPC ceremony sealed with a
+Cardano mainnet block-hash beacon,
+[release](https://github.com/blocksmithy/risc0-groth16-bls/releases/tag/keys-small-ceremony-2026-06)),
+is **revoked** (2026-11-30): its circuit was compiled with gnark v0.15.0, whose emulated small-field
+arithmetic is unsound (gnark GHSA-3mvx-pp85-pm65), and it embeds the risc0 v3.0.5 recursion tables
+(risc0 GHSA-g6qg-9j8p-7j87). It stays in the manifest as an auditable record; `Resolve` refuses it.
+For development, use `groth16bls setup --dev --keys DIR` and `prove --dev --keys DIR`.
 
 ## Build and test
 

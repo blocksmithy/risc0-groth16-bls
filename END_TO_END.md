@@ -1,5 +1,10 @@
 # End to end: a RISC Zero program to a verified BLS12-381 Groth16 proof
 
+> **Status (2026-11-30): not runnable as written.** The `small-ceremony-2026-06` key-set this guide
+> uses is revoked (gnark GHSA-3mvx-pp85-pm65; risc0 GHSA-g6qg-9j8p-7j87), and the fork tag
+> `v3.0.5-bls.1` predates the risc0 v3.1.0 security release. The guide will be updated for the
+> risc0 v3.1.0-based fork tag and the new ceremony key. Until then, only `--dev` keys work.
+
 This walks a real RISC Zero guest - the stock `hello-world` example - from execution all the way to a
 BLS12-381 Groth16 proof that verifies, in a single prover call. The proof is in the Cardano wire
 format, so the same bytes verify on-chain (Plutus/Aiken BLS12-381 builtins) and off-chain (this repo's
@@ -120,7 +125,8 @@ The receipt's seal is the Cardano-v2 proof; the same bytes verify two other ways
 
 ## Notes
 
-- The default key is **`small-ceremony-2026-06`** (a 10-participant Phase-2 MPC ceremony). `--dev`
-  selects the insecure dev key for local work only. The code is not yet externally audited.
+- There is currently **no default key**: `small-ceremony-2026-06` (a 10-participant Phase-2 MPC
+  ceremony) is revoked (see the status note above). `--dev` selects the insecure dev key for local
+  work only. The code is not yet externally audited.
 - For GPU proving, build `groth16bls-gpu` (`make groth16bls-gpu`, ICICLE/CUDA) and the fork picks it up
   when compiled with `cuda`.

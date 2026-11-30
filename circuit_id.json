@@ -1,10 +1,10 @@
 {
   "curve": "BLS12-381",
   "n_queries": 50,
-  "nb_constraints": 4577317,
+  "nb_constraints": 9243963,
   "nb_public_variables": 6,
   "nb_secret_variables": 25749,
-  "nb_internal_variables": 5168245,
-  "ccs_serialized_bytes": 450479830,
-  "ccs_sha256": "47d996276e852b5183d6c2766bce081b488062def2791669ab95eb789d467dd2"
+  "nb_internal_variables": 12789402,
+  "ccs_serialized_bytes": 739846590,
+  "ccs_sha256": "3d125feca03c126136ab080b0fcd5878a3249239d94e9ffae3fe20caa58ef251"
 }
