@@ -54,9 +54,15 @@ in-circuit binding is `code_root == control_id` (the circuit does not hardcode t
 ## Expected platform constants (checked by the on-chain verifier, NOT baked in the circuit)
 
 - inputs 0,1 == `split(ALLOWED_CONTROL_ROOT)` where `ALLOWED_CONTROL_ROOT =
-  a54dc85ac99f851c92d7c96d7318af41dbe7c0194edfcc37eb4d422a998c1f56` (the standard poseidon2 root).
+  e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d` (the standard poseidon2 root,
+  risc0 v3.1.0) - as Fr: low = `122454446009092889111564049266976489190`,
+  high = `38990139598553237306463054510761161097`.
 - input 4 == `BLS_IDENTITY_CONTROL_ID =
-  5b53e73e4d7c7a440567053460d07f582c62b6b9dafd1cb6e116092068409368` (as `digest_to_fr`).
+  acb4279b0e36f4c80040b8f019ebf13b751b6afeede44e5d320dbd3811e8070d` (as `digest_to_fr`:
+  `5894036630482720121630060047785859614673375303215898317376435973397376644268`; risc0 v3.1.0 BLS fork).
+- The risc0 v3.0.5 values (`a54dc85ac99f851c92d7c96d7318af41dbe7c0194edfcc37eb4d422a998c1f56`,
+  `5b53e73e4d7c7a440567053460d07f582c62b6b9dafd1cb6e116092068409368`) must no longer be accepted: the
+  v3.0.5 recursion/rv32im circuits are affected by risc0 GHSA-g6qg-9j8p-7j87 and the v3.1.0 fixes.
 - inputs 2,3 == `split(claim_digest)` where the relying party recomputes `claim_digest` from
   `(image_id, journal, exit_code)` via RISC0's `ReceiptClaim` tagged-struct digest (the journal is
   committed inside `output = digest(journal, assumptions)`).

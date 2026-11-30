@@ -9,7 +9,7 @@ import (
 // ProtocolInfo context strings committed first into the transcript. 16 bytes each, encoded
 // one BabyBear element per byte (risc0 zkp/src/adapter.rs::ProtocolInfo::encode). These are
 // circuit constants - any change forces a new VK. Values verified byte-for-byte against the
-// pinned risc0 v3.0.5 source and re-checked by `make verify-constants`:
+// pinned risc0 v3.1.0 source (unchanged since v3.0.5) and re-checked by `make verify-constants`:
 //   - PROOF_SYSTEM_INFO = b"RISC0_STARK:v1__"  (risc0/zkp/src/adapter.rs:120)
 //   - CIRCUIT_INFO      = b"RECURSION:rev1v1"  (risc0/circuit/recursion/src/info.rs:23)
 var (

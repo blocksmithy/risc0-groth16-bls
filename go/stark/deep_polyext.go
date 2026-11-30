@@ -7,8 +7,9 @@ import (
 	bb "github.com/pitcon/stark-to-snark-bls/go/field/babybear"
 )
 
-// polyExtNBeta = NBETA = -11 mod p (the Fp4 reduction constant, X^4 = NBETA). Matches
-// babybear.nbeta used by E4Mul; also appears as Const(2013265910) in the DEF.
+// polyExtNBeta = NBETA = -11 mod p (the Fp4 reduction constant, X^4 = NBETA), used by the Go-side
+// constant folding (kMul). Same residue as babybear.negBeta (-11) used by E4Mul; also appears as
+// Const(2013265910) in the DEF.
 var polyExtNBeta = big.NewInt(2013265910)
 
 // fpVal is a poly_ext fp-register value with constant folding: a large part of the DEF is pure

@@ -10,9 +10,14 @@ import (
 )
 
 // risc0ClaimDigest is RISC0's authoritative SHA-256 claim digest for the committed identity_bls
-// seal (the ReceiptClaim digest of the proven receipt). Hardcoded as a self-contained KAT - it is
-// the same value the Rust verify_bls receipt test pins - so this test depends on no external file.
-const risc0ClaimDigest = "ebab934ddc79d3601d84192a471489b1dbc920753cc2a805fa274c801e4bf838"
+// seal (the ReceiptClaim digest of the proven receipt), as printed by the fork's
+// dump_identity_bls_fixture ("FIXTURE KAT", risc0 v3.1.0 / bls-3.1.0 @
+// c3731c187da02501c6f37e2bd7c588874670cedb) in the same run that
+// wrote seal.bin. Hardcoded as a self-contained KAT so this test depends on no external file.
+// The fork tag v3.1.0-bls.1 (1347eeb139c668b81e65db16b08763eb4d6da476) adds only the receipt enum
+// order in risc0/zkvm/src/receipt.rs on top of that commit, which does not affect the seal.
+// (v3.0.5 seal: ebab934ddc79d3601d84192a471489b1dbc920753cc2a805fa274c801e4bf838.)
+const risc0ClaimDigest = "c6fa1f400c3a610f31cefbad06493e283ff6c1b50fc6fb9d526be2bc70e94e7f"
 
 // TestBindClaimMatchesRisc0Claim is the NON-CIRCULAR anchor for the claim binding: it reconstructs
 // the SHA-256 claim digest from the seal globals (via read_sha_halfs' byte layout) and asserts it

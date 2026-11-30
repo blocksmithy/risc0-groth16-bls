@@ -10,7 +10,8 @@ GODIR   := go
 PREFIX  ?= $(HOME)/.local/bin
 
 # Path to the risc0 clone holding the armed fixture-dump test (override with RISC0_CLONE=...).
-# local checkout of the risc0 fork: git clone -b v3.0.5-bls.1 https://github.com/blocksmithy/risc0 ../risc0-poseidon-bls
+# local checkout of the risc0 fork (tag v3.1.0-bls.1 = risc0 v3.1.0 + the BLS additions):
+# git clone -b v3.1.0-bls.1 https://github.com/blocksmithy/risc0 ../risc0-poseidon-bls
 RISC0_CLONE ?= ../risc0-poseidon-bls
 
 all: verify-constants build lint test ## default sanity sweep
@@ -34,9 +35,11 @@ kat: ## known-answer tests vs pinned RISC0 reference values / real openings
 
 kat-regen: ## ATOMICALLY regenerate seal.bin + all *_real.json from ONE armed RISC0 run
 	@echo ">> dumping fresh seal + trace from the armed identity_bls fixture test..."
-	cd $(RISC0_CLONE) && RUST_LOG=error cargo test -p risc0-zkvm --features prove,fixture-dump \
+	cd $(RISC0_CLONE) && RUST_LOG=error RISC0_BLS_FIXTURE_DIR=$(abspath testdata/identity_bls) \
+		cargo test -p risc0-zkvm --features prove,fixture-dump \
 		dump_identity_bls_fixture -- --nocapture > /tmp/kat_regen.log 2>&1
 	@grep -q 'test result: ok' /tmp/kat_regen.log || (echo "fixture dump FAILED - see /tmp/kat_regen.log" && exit 1)
+	@! grep -q 'set RISC0_BLS_FIXTURE_DIR' /tmp/kat_regen.log || (echo "fixture dump did NOT write seal.bin (RISC0_BLS_FIXTURE_DIR not seen) - see /tmp/kat_regen.log" && exit 1)
 	python3 prototype/transcript/convert_transcript.py /tmp/kat_regen.log
 	python3 prototype/merkle/convert_real_dump.py /tmp/kat_regen.log
 	cd $(GODIR) && $(GO) run ./cmd/genfri /tmp/kat_regen.log
@@ -46,7 +49,10 @@ kat-regen: ## ATOMICALLY regenerate seal.bin + all *_real.json from ONE armed RI
 
 deep-tables: ## regenerate the STATIC DEEP-ALI tables (taps.json + polyext_def.json) from the risc0 circuit
 	@echo ">> dumping recursion taps + poly_ext DEF (changes only with the circuit version)..."
-	cd $(RISC0_CLONE) && cargo test -p risc0-circuit-recursion dump_polyext_and_taps -- --nocapture
+	cd $(RISC0_CLONE) && POLYEXT_DUMP_DIR=$(abspath $(GODIR)/stark/testdata) \
+		cargo test -p risc0-circuit-recursion dump_polyext_and_taps -- --nocapture > /tmp/deep_tables.log 2>&1
+	@grep -q 'test result: ok' /tmp/deep_tables.log || (echo "table dump FAILED - see /tmp/deep_tables.log" && exit 1)
+	@! grep -q 'set POLYEXT_DUMP_DIR' /tmp/deep_tables.log || (echo "table dump did NOT write (POLYEXT_DUMP_DIR not seen) - see /tmp/deep_tables.log" && exit 1)
 	cd $(GODIR) && $(GO) test ./stark/ -run 'EvalU|PolyExt|ComputeCheck|FriEvalTaps' -count=1
 	@echo ">> taps.json + polyext_def.json regenerated; DEEP-ALI KATs green"
 

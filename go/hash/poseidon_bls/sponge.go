@@ -9,7 +9,9 @@ import (
 )
 
 // BabyBear modulus p = 0x78000001 = 15·2²⁷ + 1, the trace field whose elements the transcript
-// squeezes. Source: risc0 v3.0.5@8eb06ab0, risc0/core/src/field/baby_bear.rs (const P).
+// squeezes. Source: risc0 v3.1.0 (22c5fb90522cb4d9427d4af6c05e747d20be2b7f),
+// risc0/core/src/field/baby_bear.rs (const P; unchanged since v3.0.5,
+// 8eb06ab020a92dc5b63ba6dd0836d432aba6d890).
 // Checked by `make verify-constants` (against the same source and the 15·2²⁷+1 identity).
 var babyBearModulus = big.NewInt(2013265921)
 

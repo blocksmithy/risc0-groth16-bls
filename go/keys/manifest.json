@@ -1,8 +1,9 @@
 {
-  "active": "small-ceremony-2026-06",
+  "active": "",
   "keysets": {
     "small-ceremony-2026-06": {
       "description": "10-participant Phase-2 MPC ceremony for the risc0-groth16-bls circuit; finalized 2026-06-23, sealed with a Cardano mainnet block-hash beacon.",
+      "revoked": "2026-11-30: its circuit was compiled with gnark v0.15.0, whose emulated small-field arithmetic is unsound (GHSA-3mvx-pp85-pm65, PoC-confirmed on this circuit's BabyBear arithmetic), and it embeds the risc0 v3.0.5 recursion tables (GHSA-g6qg-9j8p-7j87 part b). A new Phase-2 ceremony is required.",
       "vk_gate_sha256": "7db98ea2d19b86853dee0a076141f51fadabf1ace22b2e6c86822947101355a5",
       "vk_fingerprint_sha256": "802691bf30ae9428e489ae1f110fcf364225dd0933c2b19f07d1ab4ae2a85ff2",
       "ccs_sha256": "47d996276e852b5183d6c2766bce081b488062def2791669ab95eb789d467dd2",

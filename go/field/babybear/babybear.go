@@ -25,8 +25,16 @@ type Elem = emulated.Element[Base]
 // Beta is the Fp4 irreducible-polynomial constant: Fp4 = F_p[X]/(X^4 + Beta), Beta = 11.
 const Beta = 11
 
-// nbeta = p - Beta = -Beta mod p (the value of X^4 in the reduction).
-var nbeta = new(big.Int).Sub(modulus(), big.NewInt(Beta))
+// negBeta = -Beta, the value of X^4 in the reduction (NBETA = p - Beta ≡ -Beta mod p).
+//
+// It is deliberately the NEGATIVE small constant, not the 31-bit representative p - Beta: gnark's
+// MulConst(x, c) with c < 0 computes MulConst(Neg(x), -c) (std/math/emulated/field_mul.go,
+// MulConst `case -1`), and Neg(x) = 0 - x, so the result is the same residue -Beta·x ≡ (p-Beta)·x
+// (mod p). The difference is only gnark's overflow bookkeeping: Neg + MulConst(·,11) grow the lazy
+// overflow by ~6 bits instead of 31, which keeps Fp4 product chains under gnark v0.16's 96-bit lazy
+// cap and so avoids reductions (each now carrying per-quotient range checks). Equivalence is checked
+// against the original p-Beta form by TestOptimizedArithmeticMatchesOriginal.
+var negBeta = big.NewInt(-Beta)
 
 func modulus() *big.Int { return Base{}.Modulus() }
 
@@ -86,8 +94,8 @@ func (e *Field) E4Sub(a, b E4) E4 {
 	}}
 }
 
-// nb multiplies by NBETA = -11 mod p.
-func (e *Field) nb(x *Elem) *Elem { return e.f.MulConst(x, nbeta) }
+// nb multiplies by NBETA = -11 mod p (see negBeta for why the negative constant is used).
+func (e *Field) nb(x *Elem) *Elem { return e.f.MulConst(x, negBeta) }
 
 // E4Mul mirrors risc0 baby_bear.rs:762-766:
 //
@@ -205,15 +213,66 @@ func (e *Field) E4Inv(a E4) E4 {
 	return inv
 }
 
+// canonicalTopBits / canonicalLowBits describe p - 1 = 15·2^27 (bits 27..30 set, bits 0..26 clear).
+// They are DERIVED from the gnark BabyBear modulus at init (and the init panics if p - 1 does not
+// have this shape), not written from memory; the canonicality argument below depends on it.
+const (
+	canonicalLowBits = 27 // p - 1 has its low 27 bits clear
+	canonicalTopBits = 4  // ... and bits 27..30 set
+)
+
+func init() {
+	pm1 := new(big.Int).Sub(modulus(), big.NewInt(1))
+	want := new(big.Int).Lsh(big.NewInt(1<<canonicalTopBits-1), canonicalLowBits)
+	if pm1.Cmp(want) != 0 {
+		panic("babybear: p - 1 is not 15·2^27; the canonicality check in canonicalBits is invalid")
+	}
+}
+
+// canonicalBits decomposes v into 31 Boolean bits and constrains v to be a canonical BabyBear
+// element, 0 <= v < p. It is the single implementation of the F1 canonicality check (used by
+// IngestElem and AssertCanonical).
+//
+// HAND-ROLLED: transcribed from RISC0's own fix for the BIT_AND_ELEM canonicality bug.
+//
+// Why it is reasonable: risc0 v3.1.0 (GHSA-g6qg-9j8p-7j87 part (b), zirgen commit 32ea52e
+// "Require canonical bit decompositions in BIT_AND_ELEM") fixed the SAME problem this function
+// solves - a 31-bit decomposition of a BabyBear value is unique only if the 31-bit integer is < p -
+// with exactly this argument (zirgen/circuit/recursion/bits.cpp, BitAndElemImpl::verifyCanonical):
+// "A 31-bit integer is >= P exactly when bits 27-30 are all set and at least one of bits 0-26 is
+// set." RISC0's recursion circuit enforces it as eqz((top4 - top)·low27) with a twit `top`; over
+// R1CS the same predicate is (b27·b28·b29·b30)·low27 == 0. It is the canonicality rule RISC0's own
+// verifier circuit relies on for its claim digests, reused here for the seal-element boundary.
+//
+// Soundness (complete argument; see SOUNDNESS.md §3a):
+//   - ToBinary(v, 31) forces v = Σ_{i<31} b_i·2^i with every b_i ∈ {0,1} (gnark std/math/bits:
+//     AssertIsBoolean per bit + Σ == v), so 0 <= v < 2^31. Write v = h·2^27 + low27 with
+//     h = Σ_{i=27..30} b_i·2^(i-27) ∈ [0,16) and low27 = Σ_{i<27} b_i·2^i ∈ [0, 2^27).
+//   - p - 1 = 15·2^27 (checked at init), so v <= p - 1  <=>  h < 15  OR  (h = 15 AND low27 = 0).
+//     Hence v >= p  <=>  h = 15 AND low27 != 0.
+//   - h = 15  <=>  b27 = b28 = b29 = b30 = 1  <=>  t := b27·b28·b29·b30 = 1 (product of Booleans).
+//   - The constraint t·low27 = 0 holds in Fr iff it holds over the integers, because t ∈ {0,1} and
+//     low27 < 2^27 < r, so 0 <= t·low27 < r. It is violated exactly when t = 1 and low27 != 0,
+//     i.e. exactly when v >= p. Completeness: every canonical v satisfies it.
+//
+// Checked exhaustively over all 2^31 inputs by TestCanonicalPredicateExhaustive, and on the real
+// R1CS at the boundaries by TestCanonicalBoundaries. Cost: 31 bits + 4 constraints (the previous
+// second 31-bit decomposition of p-1-v cost 32).
+func (e *Field) canonicalBits(v frontend.Variable) []frontend.Variable {
+	bits := e.api.ToBinary(v, canonicalLowBits+canonicalTopBits) // 0 <= v < 2^31, each bit Boolean
+	top := bits[canonicalLowBits:]                                // b27..b30
+	t := e.api.Mul(top[0], top[1], top[2:]...)                    // 1 iff all four are set
+	low27 := e.api.FromBinary(bits[:canonicalLowBits]...)
+	e.api.AssertIsEqual(e.api.Mul(t, low27), 0) // excludes exactly v >= p
+	return bits
+}
+
 // AssertCanonical enforces that a native Variable holds a canonical BabyBear element in
 // [0, p), matching the validity check the RISC0 verifier applies to every field element it
-// reads from the seal (read_field_elem_slice). It range-checks v < 2^31 and v <= p-1 via two
-// explicit 31-bit decompositions (the second of p-1-v proves non-negativity, i.e. v <= p-1).
-// Rejects the gap region [p, 2^31) and everything >= 2^31. (plan ReduceStrict / validBabyBear.)
+// reads from the seal (read_field_elem_slice). Rejects the gap region [p, 2^31) and everything
+// >= 2^31. See canonicalBits for the argument.
 func (e *Field) AssertCanonical(v frontend.Variable) {
-	e.api.ToBinary(v, 31) // 0 <= v < 2^31
-	pm1 := new(big.Int).Sub(modulus(), big.NewInt(1))
-	e.api.ToBinary(e.api.Sub(pm1, v), 31) // 0 <= p-1-v < 2^31  =>  v <= p-1
+	e.canonicalBits(v)
 }
 
 // IngestElem brings an off-circuit-parsed seal field element into the circuit as a TRUSTED
@@ -230,10 +289,8 @@ func (e *Field) AssertCanonical(v frontend.Variable) {
 // It returns the unchanged native v and the bound emulated element. The driver calls this once per
 // seal field element and feeds v to the native side and the element to the emulated side.
 func (e *Field) IngestElem(v frontend.Variable) (frontend.Variable, *Elem) {
-	bits := e.api.ToBinary(v, 31) // 0 <= v < 2^31, each bit boolean
-	pm1 := new(big.Int).Sub(modulus(), big.NewInt(1))
-	e.api.ToBinary(e.api.Sub(pm1, v), 31) // 0 <= p-1-v < 2^31  =>  v <= p-1 (canonical, F1)
-	return v, e.f.FromBits(bits...)        // emulated value == v, from the same wire (F2)
+	bits := e.canonicalBits(v)      // 0 <= v < p (canonical, F1) - see canonicalBits
+	return v, e.f.FromBits(bits...) // emulated value == v, from the same wire (F2)
 }
 
 // AssertElemEq asserts two emulated BabyBear elements are equal (thin wrapper used by ingest tests

@@ -55,6 +55,10 @@ type KeySet struct {
 	PKURL               string   `json:"pk_url"`
 	CCSURL              string   `json:"ccs_url"`
 	Ceremony            Ceremony `json:"ceremony"`
+	// Revoked, when non-empty, is the reason this key-set must no longer be used. The entry stays in
+	// the manifest as an auditable record (its vk.bin is still checked against the fingerprint), but
+	// Resolve refuses it, so the prover fails closed instead of proving against a withdrawn circuit.
+	Revoked string `json:"revoked,omitempty"`
 }
 
 // Manifest is the committed key registry.
@@ -76,14 +80,22 @@ func Load() (*Manifest, error) {
 	return &m, nil
 }
 
-// Resolve returns the named key-set, or the manifest's active one if name is empty.
+// Resolve returns the named key-set, or the manifest's active one if name is empty. It fails closed
+// when there is no active key-set or the requested one is revoked.
 func (m *Manifest) Resolve(name string) (KeySet, error) {
 	if name == "" {
+		if m.Active == "" {
+			return KeySet{}, fmt.Errorf("no active Groth16 key-set in the manifest (recorded: %s): a new "+
+				"Phase-2 ceremony is required; for development use `--keys DIR --dev`", m.Names())
+		}
 		name = m.Active
 	}
 	ks, ok := m.KeySets[name]
 	if !ok {
 		return KeySet{}, fmt.Errorf("unknown key-set %q (available: %s)", name, m.Names())
+	}
+	if ks.Revoked != "" {
+		return KeySet{}, fmt.Errorf("key-set %q is revoked: %s", name, ks.Revoked)
 	}
 	return ks, nil
 }
