@@ -7,7 +7,7 @@ import (
 )
 
 // Claim/control binding constants. Source: risc0 v3.1.0 (upstream 22c5fb90522cb4d9427d4af6c05e747d20be2b7f;
-// BLS fork tag v3.1.0-bls.1 = 1347eeb139c668b81e65db16b08763eb4d6da476).
+// BLS fork tag v3.1.0-bls.1 = 0ad5251a8573b7620f74ae0fe6fe292b91d12eac).
 //
 //   - controlRootWords: the 8 little-endian u32 words of ALLOWED_CONTROL_ROOT
 //     (recursion/src/control_id.rs: e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d,
