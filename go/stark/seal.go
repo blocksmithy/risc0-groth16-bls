@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 
+	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark/frontend"
 )
 
@@ -56,6 +57,43 @@ func decodeMont(m uint32) frontend.Variable {
 	return v.Mod(v, babyBearP)
 }
 
+// Seal-encoding canonicality, mirrored from RISC0's read boundary.
+//
+//   - Field elements: RISC0 reads every seal field element with read_field_elem_slice
+//     (zkp/src/verify/read_iop.rs:53-62) -> try_from_u32_slice -> bytemuck CheckedBitPattern, which
+//     accepts a Montgomery word only if it is < P (core/src/field/baby_bear.rs:163-170). Without this
+//     check decodeMont would silently reduce a word >= P to a canonical value.
+//   - Digests: RISC0's Merkle verifier rejects any top-row or sibling digest for which
+//     hashfn.is_digest_valid is false (zkp/src/verify/merkle.rs:104,170). For poseidon_bls that is
+//     Fr::from_repr_vartime(LE bytes).is_some(), i.e. the 256-bit little-endian integer is < r
+//     (fork zkp/src/core/hash/poseidon_bls/mod.rs:162-166). Without this check the witness assignment
+//     would silently reduce the digest mod r.
+//
+// These are checks on the seal ENCODING, not on the circuit witness: the witness domain is already
+// canonical (every seal field element is range-checked < p in-circuit by IngestElem; a digest is an Fr
+// wire), so each satisfying witness has exactly one canonical seal encoding. Rejecting non-canonical
+// encodings here makes the seal -> witness map accept exactly the seals RISC0 accepts; an in-circuit
+// byte-level copy of the digest would only re-check a wire that is canonical by construction.
+// Source: risc0 v3.1.0 (read_iop.rs / merkle.rs / baby_bear.rs unchanged since v3.0.5).
+var blsFrModulus = ecc.BLS12_381.ScalarField()
+
+// fieldWord decodes one seal field-element word, rejecting a non-canonical (>= P) Montgomery word.
+func fieldWord(w uint32) (frontend.Variable, error) {
+	if new(big.Int).SetUint64(uint64(w)).Cmp(babyBearP) >= 0 {
+		return nil, fmt.Errorf("non-canonical field element: Montgomery word %d >= P", w)
+	}
+	return decodeMont(w), nil
+}
+
+// digestWords decodes one 8-word seal digest, rejecting a non-canonical (>= r) encoding.
+func digestWords(w []uint32) (frontend.Variable, error) {
+	v := digestFromWords(w).(*big.Int)
+	if v.Cmp(blsFrModulus) >= 0 {
+		return nil, fmt.Errorf("non-canonical digest: little-endian value >= BLS12-381 r")
+	}
+	return v, nil
+}
+
 // digestFromWords interprets 8 consecutive u32 (little-endian within each word) as the
 // 32-byte little-endian field representation of a poseidon_bls digest (an Fr value).
 func digestFromWords(w []uint32) frontend.Variable {
@@ -105,10 +143,15 @@ func ParsePrefix(seal []uint32) (SealPrefix, error) {
 		return SealPrefix{}, err
 	}
 	off := 0
+	var perr error // first non-canonical word (see fieldWord/digestWords)
 	readField := func(n int) []frontend.Variable {
 		out := make([]frontend.Variable, n)
 		for i := 0; i < n; i++ {
-			out[i] = decodeMont(seal[off+i])
+			v, err := fieldWord(seal[off+i])
+			if err != nil && perr == nil {
+				perr = fmt.Errorf("malformed seal: word %d: %w", off+i, err)
+			}
+			out[i] = v
 		}
 		off += n
 		return out
@@ -116,7 +159,11 @@ func ParsePrefix(seal []uint32) (SealPrefix, error) {
 	readTop := func() []frontend.Variable {
 		out := make([]frontend.Variable, 32)
 		for i := 0; i < 32; i++ {
-			out[i] = digestFromWords(seal[off+8*i : off+8*i+8])
+			v, err := digestWords(seal[off+8*i : off+8*i+8])
+			if err != nil && perr == nil {
+				perr = fmt.Errorf("malformed seal: words %d..%d: %w", off+8*i, off+8*i+7, err)
+			}
+			out[i] = v
 		}
 		off += topWords
 		return out
@@ -134,6 +181,9 @@ func ParsePrefix(seal []uint32) (SealPrefix, error) {
 		p.FriTops[r] = readTop()
 	}
 	p.Final = readField(nFinal)
+	if perr != nil {
+		return SealPrefix{}, perr
+	}
 	return p, nil
 }
 
@@ -169,17 +219,26 @@ func ParseQueries(seal []uint32) ([]QueryOpening, error) {
 	if err := ValidateSeal(seal); err != nil {
 		return nil, err
 	}
+	var perr error // first non-canonical word (see fieldWord/digestWords)
 	digestsAt := func(off, n int) []frontend.Variable {
 		out := make([]frontend.Variable, n)
 		for i := 0; i < n; i++ {
-			out[i] = digestFromWords(seal[off+8*i : off+8*i+8])
+			v, err := digestWords(seal[off+8*i : off+8*i+8])
+			if err != nil && perr == nil {
+				perr = fmt.Errorf("malformed seal: words %d..%d: %w", off+8*i, off+8*i+7, err)
+			}
+			out[i] = v
 		}
 		return out
 	}
 	fieldsAt := func(off, n int) []frontend.Variable {
 		out := make([]frontend.Variable, n)
 		for i := 0; i < n; i++ {
-			out[i] = decodeMont(seal[off+i])
+			v, err := fieldWord(seal[off+i])
+			if err != nil && perr == nil {
+				perr = fmt.Errorf("malformed seal: word %d: %w", off+i, err)
+			}
+			out[i] = v
 		}
 		return out
 	}
@@ -202,6 +261,9 @@ func ParseQueries(seal []uint32) ([]QueryOpening, error) {
 			off += friPath[r] * 8
 		}
 		out[q] = qo
+	}
+	if perr != nil {
+		return nil, perr
 	}
 	return out, nil
 }
