@@ -42,7 +42,38 @@ type Manifest struct {
 	Version    int    `json:"version"`
 	BaseSHA256 string `json:"base_sha256"`
 	Statement
-	Cases []ManifestCase `json:"cases"`
+	Extras []ExtraSeal    `json:"extras,omitempty"`
+	Cases  []ManifestCase `json:"cases"`
+}
+
+// LoadedExtra is an extra valid seal read from disk, with the tag its case ids get.
+type LoadedExtra struct {
+	ExtraSeal
+	Tag  string
+	Seed uint64
+	Seal []uint32
+}
+
+// LoadExtras reads an extra.json (tools/gen_extra_seals.sh) and the seals it lists (paths relative
+// to it), checking each seal's SHA-256.
+func LoadExtras(path string) ([]LoadedExtra, error) {
+	var set ExtraSet
+	if err := readJSON(path, &set); err != nil {
+		return nil, err
+	}
+	var out []LoadedExtra
+	for i, e := range set.Seals {
+		seal, sum, err := ReadSealFile(filepath.Join(filepath.Dir(path), e.File))
+		if err != nil {
+			return nil, err
+		}
+		if sum != e.SHA256 {
+			return nil, fmt.Errorf("%s: sha256 %s, extra.json says %s", e.File, sum, e.SHA256)
+		}
+		out = append(out, LoadedExtra{ExtraSeal: e, Tag: fmt.Sprintf("x%d", i+1),
+			Seed: randomSeed + uint64(i+1), Seal: seal})
+	}
+	return out, nil
 }
 
 // StatementFor returns the statement a case is judged against.
@@ -104,9 +135,9 @@ func ReadSealFile(path string) ([]uint32, string, error) {
 	return w, hex.EncodeToString(sum[:]), nil
 }
 
-// WriteCorpus generates the corpus from base and writes it to dir (which must not already contain a
-// manifest).
-func WriteCorpus(dir string, base []uint32) (*Manifest, error) {
+// WriteCorpus generates the corpus from base and the extra valid seals and writes it to dir (which
+// must not already contain a manifest).
+func WriteCorpus(dir string, base []uint32, extras []LoadedExtra) (*Manifest, error) {
 	if _, err := os.Stat(filepath.Join(dir, "manifest.json")); err == nil {
 		return nil, fmt.Errorf("%s already holds a corpus", dir)
 	}
@@ -114,12 +145,32 @@ func WriteCorpus(dir string, base []uint32) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
+	seen := map[string]bool{}
+	for _, c := range cases {
+		seen[c.ID] = true
+	}
+	for _, x := range extras {
+		xc, err := GenerateExtra(x.Tag, x.Seed, x.Seal, x.ClaimDigest)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range xc {
+			if seen[c.ID] {
+				return nil, fmt.Errorf("duplicate case id %s", c.ID)
+			}
+			seen[c.ID] = true
+		}
+		cases = append(cases, xc...)
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "seals"), 0o755); err != nil {
 		return nil, err
 	}
 	baseSum := sha256.Sum256(sealBytes(base))
 	m := &Manifest{Version: ManifestVersion, BaseSHA256: hex.EncodeToString(baseSum[:]),
 		Statement: DefaultStatement}
+	for _, x := range extras {
+		m.Extras = append(m.Extras, x.ExtraSeal)
+	}
 	for _, c := range cases {
 		b := sealBytes(c.Seal)
 		sum := sha256.Sum256(b)

@@ -52,6 +52,7 @@ func usage() {
 func gen(args []string) error {
 	fs := flag.NewFlagSet("gen", flag.ExitOnError)
 	sealPath := fs.String("seal", "", "base seal (the committed testdata/identity_bls/seal.bin)")
+	extraPath := fs.String("extra", "", "optional extra.json listing more valid seals (Phase 3)")
 	out := fs.String("out", "", "corpus directory to create")
 	fs.Parse(args)
 	if *sealPath == "" || *out == "" {
@@ -61,11 +62,18 @@ func gen(args []string) error {
 	if err != nil {
 		return err
 	}
-	m, err := diffharness.WriteCorpus(*out, base)
+	var extras []diffharness.LoadedExtra
+	if *extraPath != "" {
+		if extras, err = diffharness.LoadExtras(*extraPath); err != nil {
+			return err
+		}
+	}
+	m, err := diffharness.WriteCorpus(*out, base, extras)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("wrote %d cases to %s (base sha256 %s)\n", len(m.Cases), *out, m.BaseSHA256)
+	fmt.Printf("wrote %d cases (%d extra valid seals) to %s (base sha256 %s)\n",
+		len(m.Cases), len(extras), *out, m.BaseSHA256)
 	return nil
 }
 

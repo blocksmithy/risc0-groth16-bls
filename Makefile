@@ -18,6 +18,8 @@ RISC0_CLONE ?= ../risc0-poseidon-bls
 DIFF_DIR ?= build/diffharness
 # rust/risc0-seal-oracle depends on the fork by a fixed relative path (Cargo has no variables).
 ORACLE_CLONE := ../risc0-poseidon-bls
+# Extra valid seals for the differential (Phase 3; tools/gen_extra_seals.sh), used if present.
+EXTRA_SEALS := testdata/identity_bls/extra/extra.json
 
 all: verify-constants build lint test ## default sanity sweep
 
@@ -78,7 +80,8 @@ circuit-freeze-check: ## fail if the production circuit drifted from the pinned 
 
 diff: ## accept/reject differential (DIFFERENTIAL_HARNESS.md): corpus -> circuit oracle -> RISC0 oracle -> differ
 	rm -rf $(DIFF_DIR) && mkdir -p $(DIFF_DIR)
-	cd $(GODIR) && $(GO) run ./cmd/diffharness gen -seal $(abspath testdata/identity_bls/seal.bin) -out $(abspath $(DIFF_DIR))/corpus
+	cd $(GODIR) && $(GO) run ./cmd/diffharness gen -seal $(abspath testdata/identity_bls/seal.bin) \
+		$(if $(wildcard $(EXTRA_SEALS)),-extra $(abspath $(EXTRA_SEALS))) -out $(abspath $(DIFF_DIR))/corpus
 	cd $(GODIR) && $(GO) run ./cmd/diffharness circuit -corpus $(abspath $(DIFF_DIR))/corpus -out $(abspath $(DIFF_DIR))/circuit.json
 	@if [ -d "$(RISC0_CLONE)/risc0/zkvm" ]; then \
 		$(MAKE) --no-print-directory diff-risc0 && \

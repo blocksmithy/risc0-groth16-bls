@@ -143,6 +143,43 @@ func TestAssignStagePredictions(t *testing.T) {
 	}
 }
 
+// TestExtraSeals checks the committed extra valid seals (Phase 3), if any: each loads with its
+// recorded SHA-256, is canonically encoded, its claim digest is the one in its own globals, and its
+// cases pass the assign-stage predictions.
+func TestExtraSeals(t *testing.T) {
+	path := filepath.Join("..", "..", "testdata", "identity_bls", "extra", "extra.json")
+	if _, err := os.Stat(path); err != nil {
+		t.Skip("no extra seals committed")
+	}
+	extras, err := LoadExtras(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range extras {
+		c, err := stark.AssignReceipt(x.Seal, 1)
+		if err != nil {
+			t.Fatalf("%s: %v", x.Tag, err)
+		}
+		p, err := StatementPublics(withClaim(x.ClaimDigest))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.ClaimDigestLow.(*big.Int).Cmp(p.ClaimDigestLow) != 0 || c.ClaimDigestHigh.(*big.Int).Cmp(p.ClaimDigestHigh) != 0 {
+			t.Errorf("%s: claim digest %s is not the one in its globals", x.Tag, x.ClaimDigest)
+		}
+		cases, err := GenerateExtra(x.Tag, x.Seed, x.Seal, x.ClaimDigest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, cs := range cases {
+			if _, err := stark.AssignReceipt(cs.Seal, nQueries); (err != nil) != (cs.Expect.Stage == StageAssign) {
+				t.Errorf("%s: AssignReceipt error %v, predicted stage %q", cs.ID, err, cs.Expect.Stage)
+			}
+		}
+	}
+	t.Logf("%d extra seals", len(extras))
+}
+
 // TestMutantsApply checks that every mutant's snippet still occurs exactly once in the source, so a
 // code change cannot silently turn a mutant into a no-op.
 func TestMutantsApply(t *testing.T) {

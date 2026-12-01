@@ -1,0 +1,11 @@
+{
+  "fork_commit": "0ad5251a8573b7620f74ae0fe6fe292b91d12eac",
+  "generator": "tools/gen_extra_seals.sh (fork test dump_identity_bls_fixture)",
+  "seals": [
+    {"file": "seal_1.bin", "sha256": "53c13e5003248ba1454b7d0a8cc81864d95bf563e895154aa979e8c41eef3a55", "claim_digest": "07d21c912785bbc12e8ff01d84fe376883884e8009cd5a3a8ee073337aa8e353"},
+    {"file": "seal_2.bin", "sha256": "ae91e1454d8ed21f67819bb4770bc1bffa97d697099bd2a4cb29a3a67ccf5027", "claim_digest": "07d21c912785bbc12e8ff01d84fe376883884e8009cd5a3a8ee073337aa8e353"},
+    {"file": "seal_3.bin", "sha256": "96b018016f60aa12bd1deaf7e286a7c9c98dfaf96085955702f46a20b30281d9", "claim_digest": "07d21c912785bbc12e8ff01d84fe376883884e8009cd5a3a8ee073337aa8e353"},
+    {"file": "seal_4.bin", "sha256": "6e58fd2cfc6e35b55a0eff7a33f14bd2e85c2ef8b107a9649e06b7795449f350", "claim_digest": "07d21c912785bbc12e8ff01d84fe376883884e8009cd5a3a8ee073337aa8e353"},
+    {"file": "seal_5.bin", "sha256": "a081714eda030a859eb457c5161cc02305dfcccf3a46fbede9ee548f2c92b1f8", "claim_digest": "07d21c912785bbc12e8ff01d84fe376883884e8009cd5a3a8ee073337aa8e353"}
+  ]
+}

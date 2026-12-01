@@ -57,6 +57,70 @@ func controlIDPlusR(h string) (string, error) {
 	return hex.EncodeToString(be), nil
 }
 
+// ExtraSeal is one additional valid seal (Phase 3), as listed in the extra.json written by
+// tools/gen_extra_seals.sh.
+type ExtraSeal struct {
+	File        string `json:"file"`
+	SHA256      string `json:"sha256"`
+	ClaimDigest string `json:"claim_digest"`
+}
+
+// ExtraSet is extra.json.
+type ExtraSet struct {
+	ForkCommit string      `json:"fork_commit"`
+	Generator  string      `json:"generator"`
+	Seals      []ExtraSeal `json:"seals"`
+}
+
+// GenerateExtra builds the cases for one extra valid seal, with ids prefixed by tag: the seal under
+// its own claim (both oracles must accept it), 16 seeded random value changes, 4 seeded encoding
+// twins, and its claim with one bit flipped. The base keeps the full family (Generate); extra seals
+// widen the accept side, so they get a lighter set to keep `make diff` fast.
+func GenerateExtra(tag string, seed uint64, base []uint32, claimDigest string) ([]Case, error) {
+	if err := checkCanonical(base); err != nil {
+		return nil, fmt.Errorf("%s: %w", tag, err)
+	}
+	st := withClaim(claimDigest)
+	if _, err := StatementPublics(st); err != nil {
+		return nil, fmt.Errorf("%s: %w", tag, err)
+	}
+	var cases []Case
+	add := func(id, surface, desc string, e Expectation, s []uint32, stmt Statement) {
+		cases = append(cases, Case{ID: tag + "/" + id, Surface: surface, Description: desc, Expect: e,
+			Statement: &stmt, Seal: s})
+	}
+	add("positive", "positive", "extra valid seal ("+tag+"), unchanged", acceptBoth, clone(base), st)
+	add("statement/claim-first-bit", "statement", "its claim digest, lowest bit of byte 0 flipped",
+		rejectSolve, clone(base), withClaim(flipBit(claimDigest, 0)))
+	rng := rand.New(rand.NewPCG(seed, seed^0xffff))
+	pick := func() int {
+		i := po2Word
+		for i == po2Word {
+			i = rng.IntN(SealWords)
+		}
+		return i
+	}
+	for n := 0; n < 16; n++ {
+		i := pick()
+		s, err := bump(base, i)
+		if err != nil {
+			return nil, err
+		}
+		add(fmt.Sprintf("random/%02d-w%05d", n, i), "random",
+			fmt.Sprintf("value containing word %d changed (canonical)", i), rejectSolve, s, st)
+	}
+	for n := 0; n < 4; n++ {
+		i := pick()
+		s, err := encodingTwin(base, i)
+		if err != nil {
+			return nil, err
+		}
+		add(fmt.Sprintf("twin/%02d-w%05d", n, i), "twin",
+			fmt.Sprintf("value containing word %d given a non-canonical encoding", i), rejectAssign, s, st)
+	}
+	return cases, nil
+}
+
 // randomSeed fixes the seeded random family; changing it changes the corpus.
 const randomSeed = 0x5eed_d1ff
 
