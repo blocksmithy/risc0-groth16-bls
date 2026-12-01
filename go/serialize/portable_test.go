@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math/big"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/consensys/gnark-crypto/ecc"
@@ -20,7 +22,7 @@ import (
 // tinyCommitCircuit is a minimal circuit that (a) takes a NATIVE BLS12-381 public input and
 // (b) routes it through the real IngestElem F2 binding, whose emulated range-checks make gnark
 // inject exactly one bsb22 Pedersen commitment - the same nC=1 shape as the full receipt circuit.
-// It lets the Cardano v2 encoders be validated end-to-end without the 5-minute receipt setup.
+// It lets the portable v2 encoders be validated end-to-end without the 5-minute receipt setup.
 type tinyCommitCircuit struct {
 	V frontend.Variable `gnark:",public"` // a canonical BabyBear value, native
 }
@@ -35,10 +37,10 @@ func (c *tinyCommitCircuit) Define(api frontend.API) error {
 	return nil
 }
 
-// TestCardanoV2RoundTripVerifies proves a real (nC=1, native-public) circuit, captures it as
-// Cardano v2 bytes, parses them back BY HAND (the exact bytes the on-chain verifier consumes),
+// TestPortableV2RoundTripVerifies proves a real (nC=1, native-public) circuit, captures it as
+// portable v2 bytes, parses them back BY HAND (the exact bytes an outside verifier consumes),
 // and confirms gnark still verifies - i.e. the v2 format is lossless and complete.
-func TestCardanoV2RoundTripVerifies(t *testing.T) {
+func TestPortableV2RoundTripVerifies(t *testing.T) {
 	const vVal = 12345 // < BabyBear modulus
 
 	ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), r1cs.NewBuilder, &tinyCommitCircuit{})
@@ -71,20 +73,20 @@ func TestCardanoV2RoundTripVerifies(t *testing.T) {
 		t.Fatalf("expected nC=1 (the commitment path under test), got %d", len(cProof.Commitments))
 	}
 
-	// 1. Encode to Cardano v2 bytes.
+	// 1. Encode to portable v2 bytes.
 	var vkBuf, proofBuf, pubBuf bytes.Buffer
-	if err := EncodeCardanoVK(&vkBuf, cVK); err != nil {
-		t.Fatalf("EncodeCardanoVK: %v", err)
+	if err := EncodePortableVK(&vkBuf, cVK); err != nil {
+		t.Fatalf("EncodePortableVK: %v", err)
 	}
-	if err := EncodeCardanoProof(&proofBuf, cProof); err != nil {
-		t.Fatalf("EncodeCardanoProof: %v", err)
+	if err := EncodePortableProof(&proofBuf, cProof); err != nil {
+		t.Fatalf("EncodePortableProof: %v", err)
 	}
 	pubBin, err := pubWit.MarshalBinary()
 	if err != nil {
 		t.Fatalf("marshal pub: %v", err)
 	}
-	if err := EncodeCardanoPublic(&pubBuf, pubBin, 1, NLimbsPerScalarNative); err != nil {
-		t.Fatalf("EncodeCardanoPublic: %v", err)
+	if err := EncodePortablePublic(&pubBuf, pubBin, 1, NLimbsPerScalarNative); err != nil {
+		t.Fatalf("EncodePortablePublic: %v", err)
 	}
 
 	// 2. Parse the bytes back by hand and reconstruct gnark types.
@@ -115,9 +117,9 @@ func TestCardanoV2RoundTripVerifies(t *testing.T) {
 	}
 }
 
-// TestCardanoV2TamperRejected flips one proof byte and confirms verification fails - the format
+// TestPortableV2TamperRejected flips one proof byte and confirms verification fails - the format
 // carries no redundancy that could mask a corrupted point.
-func TestCardanoV2TamperRejected(t *testing.T) {
+func TestPortableV2TamperRejected(t *testing.T) {
 	ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), r1cs.NewBuilder, &tinyCommitCircuit{})
 	if err != nil {
 		t.Fatalf("compile: %v", err)
@@ -134,7 +136,7 @@ func TestCardanoV2TamperRejected(t *testing.T) {
 	}
 
 	var proofBuf bytes.Buffer
-	if err := EncodeCardanoProof(&proofBuf, proof.(*groth16bls.Proof)); err != nil {
+	if err := EncodePortableProof(&proofBuf, proof.(*groth16bls.Proof)); err != nil {
 		t.Fatalf("encode: %v", err)
 	}
 	tampered := proofBuf.Bytes()
@@ -287,6 +289,31 @@ func decodePublic(t *testing.T, data []byte) (nInner, nLimbs uint32, scalars []*
 		scalars = append(scalars, new(big.Int).SetBytes(s[:]))
 	}
 	return
+}
+
+// TestWriteLegacyCopy checks the one-release transition: every portable file gets a byte-identical
+// copy under its former *.cardano.bin name, and an unknown name is refused.
+func TestWriteLegacyCopy(t *testing.T) {
+	dir := t.TempDir()
+	for name, legacy := range LegacyNames {
+		want := []byte("contents of " + name)
+		if err := os.WriteFile(filepath.Join(dir, name), want, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteLegacyCopy(dir, name); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, legacy))
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%s -> %s: %q, %v", name, legacy, got, err)
+		}
+	}
+	if len(LegacyNames) != 3 {
+		t.Fatalf("%d legacy names, expected 3", len(LegacyNames))
+	}
+	if err := WriteLegacyCopy(dir, "proof.bin"); err == nil {
+		t.Fatal("legacy copy of a non-portable file accepted")
+	}
 }
 
 var errMismatch = errPair("commitment compressed/uncompressed encode different points")

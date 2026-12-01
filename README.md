@@ -34,7 +34,7 @@ RISC Zero host:  prove -> lift -> join -> succinct receipt (poseidon2 / BabyBear
                             groth16bls (Go)  --  proves the in-circuit STARK verifier (gnark, BLS12-381)
                                             |
                                             v
-                     proof / public input / verifying key (Cardano wire format)
+                     proof / public input / verifying key (portable wire format)
                                             |
                                             v
                      Cardano (Plutus builtins) or the native Rust verifier
@@ -52,8 +52,8 @@ extension are used for the FRI/DEEP arithmetic only.
 | `go/field/babybear/` | Emulated BabyBear and its degree-4 extension, used for FRI/DEEP arithmetic. |
 | `go/cmd/groth16bls/` | The gnark prover backend (`setup`, `prove`, `verify`, `emit-ccs`, `circuit-id`). |
 | `go/keys/` | Committed verifying keys + the key manifest; proving keys are fetched from the release. |
-| `go/serialize/` | Cardano wire-format serialization of proof / public input / verifying key. |
-| `rust/groth16-bls-verify/` | Standalone `no_std` native BLS12-381 Groth16 verifier for the Cardano-format proof. |
+| `go/serialize/` | Portable wire-format serialization (`*.portable.bin`, formerly `*.cardano.bin`) of proof / public input / verifying key. |
+| `rust/groth16-bls-verify/` | Standalone `no_std` native BLS12-381 Groth16 verifier for the portable-format proof. |
 | `prototype/poseidon_bls/` | Provenance for the Poseidon constants: generator scripts and reference vectors. |
 | `testdata/` | The real `identity_bls` seal and claim used as the cross-language known-answer corpus. |
 
@@ -62,7 +62,7 @@ extension are used for the FRI/DEEP arithmetic only.
 - **In-circuit (gnark):** `go/stark` is a full RISC Zero succinct-receipt verifier expressed as a
   BLS12-381 constraint system; `groth16bls` proves it. This is what makes a STARK cheap to check
   on-chain.
-- **Native (Rust):** `rust/groth16-bls-verify` verifies the resulting Groth16 proof in the Cardano wire
+- **Native (Rust):** `rust/groth16-bls-verify` verifies the resulting Groth16 proof in the portable wire
   format - the same check a Plutus script performs, runnable off-chain.
 
 ## Keys

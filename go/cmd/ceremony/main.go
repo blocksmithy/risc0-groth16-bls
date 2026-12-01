@@ -1,6 +1,6 @@
 // Command ceremony drives a Groth16 Phase-1 + Phase-2 MPC trusted setup for the frozen
 // stark-to-snark-bls circuit (stark.ReceiptTemplate(50)), using gnark's mpcsetup. It produces the
-// SAME key files groth16bls consumes (ccs/pk/vk.bin + vk.cardano.bin), but with NO known toxic
+// SAME key files groth16bls consumes (ccs/pk/vk.bin + vk.portable.bin), but with NO known toxic
 // waste: the setup is sound as long as at least one contributor honestly discarded their secret.
 //
 // Security model: the trapdoor is the product of every contributor's secret;
@@ -237,7 +237,7 @@ func phase2Finalize(args []string) {
 	fs := flag.NewFlagSet("phase2-finalize", flag.ExitOnError)
 	commonsPath := fs.String("commons", "commons.bin", "sealed phase-1 commons")
 	beacon := fs.String("beacon", "", "public random beacon (hex), fixed AFTER the last phase-2 contribution")
-	keys := fs.String("keys", "", "output keys dir (writes ccs/pk/vk.bin + vk.cardano.bin)")
+	keys := fs.String("keys", "", "output keys dir (writes ccs/pk/vk.bin + vk.portable.bin)")
 	_ = fs.Parse(args)
 	contribs := fs.Args()
 	if *beacon == "" || *keys == "" || len(contribs) == 0 {
@@ -272,22 +272,25 @@ func phase2Finalize(args []string) {
 	if !ok {
 		die("unexpected vk type %T", vk)
 	}
-	if _, err := serialize.WriteCardanoVK(filepath.Join(*keys, "vk.cardano.bin"), cvk); err != nil {
-		die("write vk.cardano.bin: %v", err)
+	if _, err := serialize.WritePortableVK(filepath.Join(*keys, serialize.VKFile), cvk); err != nil {
+		die("write %s: %v", serialize.VKFile, err)
+	}
+	if err := serialize.WriteLegacyCopy(*keys, serialize.VKFile); err != nil { // one release only
+		die("write legacy copy of %s: %v", serialize.VKFile, err)
 	}
 	// NO INSECURE_DEV marker: these are ceremony keys.
 
-	// The fingerprint groth16bls' production gate checks: sha256(canonical Cardano encoding of vk).
-	fp := cardanoVKSHA256(cvk)
+	// The fingerprint groth16bls' production gate checks: sha256(canonical portable encoding of vk).
+	fp := portableVKSHA256(cvk)
 	fmt.Fprintf(os.Stderr, "\nCEREMONY COMPLETE. Keys written to %s (NO dev marker).\n", *keys)
 	fmt.Fprintf(os.Stderr, "Set this so the prover accepts ONLY these keys:\n  export RISC0_GROTH16_BLS_VK_SHA256=%s\n", fp)
 	fmt.Println(fp)
 }
 
-func cardanoVKSHA256(vk *groth16bls.VerifyingKey) string {
+func portableVKSHA256(vk *groth16bls.VerifyingKey) string {
 	var buf vkBuf
-	if err := serialize.EncodeCardanoVK(&buf, vk); err != nil {
-		die("encode cardano vk: %v", err)
+	if err := serialize.EncodePortableVK(&buf, vk); err != nil {
+		die("encode portable vk: %v", err)
 	}
 	h := sha256.Sum256(buf.b)
 	return hex.EncodeToString(h[:])

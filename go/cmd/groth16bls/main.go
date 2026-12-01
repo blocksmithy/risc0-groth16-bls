@@ -14,9 +14,9 @@
 // Holds ccs.bin, pk.bin, vk.bin (+ an INSECURE_DEV marker for dev keys).
 //
 // Dev-mode gating (per the integration contract): a real `prove` (no --dev) fails CLOSED before the
-// costly proof - it proves only if the SHA-256 of the canonical Cardano-v2 encoding of the keys'
+// costly proof - it proves only if the SHA-256 of the canonical portable-v2 encoding of the keys'
 // vk.bin equals the pinned ceremony value in $RISC0_GROTH16_BLS_VK_SHA256. It fingerprints the
-// actual proving VK (not a standalone, desyncable vk.cardano.bin file, and not the absence of a
+// actual proving VK (not a standalone, desyncable vk.portable.bin file, and not the absence of a
 // marker), and the post-prove self-verify ties pk.bin to that VK - so toxic-waste dev keys cannot
 // be used for a production proof.
 package main
@@ -56,7 +56,7 @@ const (
 	ccsFile   = "ccs.bin"
 	pkFile    = "pk.bin"
 	vkFile    = "vk.bin"
-	// ceremonyVKEnv pins the SHA-256 (hex) of the canonical Cardano-v2 encoding of the trusted
+	// ceremonyVKEnv pins the SHA-256 (hex) of the canonical portable-v2 encoding of the trusted
 	// ceremony verifying key. A non-dev prove fails closed unless the keys' vk.bin canonicalizes to
 	// this value.
 	ceremonyVKEnv = "RISC0_GROTH16_BLS_VK_SHA256"
@@ -148,13 +148,16 @@ func cmdSetup(args []string) {
 	writeTo(filepath.Join(dir, ccsFile), ccs)
 	writeTo(filepath.Join(dir, pkFile), pk)
 	writeTo(filepath.Join(dir, vkFile), vk)
-	if _, err := serialize.WriteCardanoVK(filepath.Join(dir, "vk.cardano.bin"), vk.(*groth16bls.VerifyingKey)); err != nil {
-		die("write vk.cardano.bin: %v", err)
+	if _, err := serialize.WritePortableVK(filepath.Join(dir, serialize.VKFile), vk.(*groth16bls.VerifyingKey)); err != nil {
+		die("write %s: %v", serialize.VKFile, err)
+	}
+	if err := serialize.WriteLegacyCopy(dir, serialize.VKFile); err != nil { // one release only
+		die("write legacy copy of %s: %v", serialize.VKFile, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, devMarker), []byte("insecure dev keys; do not use for production proofs\n"), 0o644); err != nil {
 		die("write dev marker: %v", err)
 	}
-	fmt.Printf("wrote dev keys to %s (ccs/pk/vk + vk.cardano.bin + %s)\n", dir, devMarker)
+	fmt.Printf("wrote dev keys to %s (ccs/pk/vk + %s + %s)\n", dir, serialize.VKFile, devMarker)
 }
 
 func cmdProve(args []string) {
@@ -189,13 +192,13 @@ func cmdProve(args []string) {
 		readFrom(filepath.Join(dir, vkFile), vk)
 		if !*dev {
 			// FAIL CLOSED against an explicit dir: it must match the ceremony VK pinned in $ENV
-			// (the canonical Cardano-v2 encoding of THIS vk.bin).
+			// (the canonical portable-v2 encoding of THIS vk.bin).
 			want := strings.ToLower(strings.TrimSpace(os.Getenv(ceremonyVKEnv)))
 			if want == "" {
 				die("production proving from --keys requires the ceremony VK fingerprint in $%s "+
 					"(or omit --keys to use the built-in manifest)", ceremonyVKEnv)
 			}
-			if got := sha256Hex(cardanoVKBytes(vk)); got != want {
+			if got := sha256Hex(portableVKBytes(vk)); got != want {
 				die("keys at %s do NOT match the ceremony VK pinned in $%s\n  want %s\n  got  %s\n"+
 					"refusing to prove with an untrusted (possibly INSECURE dev) key", dir, ceremonyVKEnv, want, got)
 			}
@@ -213,7 +216,7 @@ func cmdProve(args []string) {
 		}
 		fmt.Fprintf(os.Stderr, "key-set %q (%d-participant ceremony, finalized %s)\n",
 			ks.Name, ks.Ceremony.Participants, ks.Ceremony.Finalized)
-		// The verifying key is committed (embedded). Its Cardano encoding must match the manifest's
+		// The verifying key is committed (embedded). Its portable encoding must match the manifest's
 		// pinned gate value ($ENV overrides) - this binds the binary to the published key.
 		vkBytes, err := ks.VKBytes()
 		if err != nil {
@@ -226,7 +229,7 @@ func cmdProve(args []string) {
 		if want == "" {
 			want = ks.VKGateSHA256
 		}
-		if got := sha256Hex(cardanoVKBytes(vk)); got != want {
+		if got := sha256Hex(portableVKBytes(vk)); got != want {
 			die("embedded vk for key-set %q does NOT match the pinned gate value\n  want %s\n  got  %s",
 				ks.Name, want, got)
 		}
@@ -282,24 +285,30 @@ func cmdProve(args []string) {
 	// gnark-native (canonical, round-trippable) ...
 	writeTo(filepath.Join(*out, "proof.bin"), proof)
 	writeTo(filepath.Join(*out, "public.bin"), pubWit)
-	// ... plus Cardano-minimal v2 (commitment-aware on-chain format).
-	if _, err := serialize.WriteCardanoProof(filepath.Join(*out, "proof.cardano.bin"), proof.(*groth16bls.Proof)); err != nil {
-		die("write proof.cardano.bin: %v", err)
+	// ... plus portable v2 (commitment-aware, gnark-independent format for outside verifiers).
+	if _, err := serialize.WritePortableProof(filepath.Join(*out, serialize.ProofFile), proof.(*groth16bls.Proof)); err != nil {
+		die("write %s: %v", serialize.ProofFile, err)
 	}
-	if _, err := serialize.WriteCardanoPublic(filepath.Join(*out, "public.cardano.bin"), pubWit, nPublic, serialize.NLimbsPerScalarNative); err != nil {
-		die("write public.cardano.bin: %v", err)
+	if _, err := serialize.WritePortablePublic(filepath.Join(*out, serialize.PublicFile), pubWit, nPublic, serialize.NLimbsPerScalarNative); err != nil {
+		die("write %s: %v", serialize.PublicFile, err)
 	}
-	// vk.cardano.bin too, so the out dir is self-contained for the on-chain verifier.
-	if _, err := serialize.WriteCardanoVK(filepath.Join(*out, "vk.cardano.bin"), vk.(*groth16bls.VerifyingKey)); err != nil {
-		die("write vk.cardano.bin: %v", err)
+	// The VK too, so the out dir is self-contained for an outside verifier.
+	if _, err := serialize.WritePortableVK(filepath.Join(*out, serialize.VKFile), vk.(*groth16bls.VerifyingKey)); err != nil {
+		die("write %s: %v", serialize.VKFile, err)
 	}
-	fmt.Printf("wrote proof.bin/public.bin (gnark) + proof/public/vk.cardano.bin (v2) to %s "+
-		"(5 public inputs, risc0 schema, nC=1)\n", *out)
+	// For one release, also under the former *.cardano.bin names (identical bytes).
+	for _, f := range []string{serialize.ProofFile, serialize.PublicFile, serialize.VKFile} {
+		if err := serialize.WriteLegacyCopy(*out, f); err != nil {
+			die("write legacy copy of %s: %v", f, err)
+		}
+	}
+	fmt.Printf("wrote proof.bin/public.bin (gnark) + %s/%s/%s (portable v2) to %s "+
+		"(5 public inputs, risc0 schema, nC=1)\n", serialize.ProofFile, serialize.PublicFile, serialize.VKFile, *out)
 }
 
 // cmdVerify checks a gnark-native proof.bin against vk.bin + public.bin. RISC0's Groth16Bls
 // verify_integrity shells out to this (same Go-binary contract as prove), so we never duplicate
-// the gnark verifier in Rust. The authoritative on-chain check is the Aiken/Cardano verifier.
+// the gnark verifier in Rust. The authoritative on-chain check is the on-chain verifier.
 func cmdVerify(args []string) {
 	fs := flag.NewFlagSet("verify", flag.ExitOnError)
 	keys := fs.String("keys", "", "keys/component dir (for vk.bin, if --vk not given)")
@@ -348,11 +357,11 @@ func sha256Hex(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// cardanoVKBytes returns the canonical Cardano-v2 encoding of a verifying key - the form the
+// portableVKBytes returns the canonical portable-v2 encoding of a verifying key - the form the
 // production fingerprint and the receipt's verifier_parameters are both taken over.
-func cardanoVKBytes(vk groth16.VerifyingKey) []byte {
+func portableVKBytes(vk groth16.VerifyingKey) []byte {
 	var buf bytes.Buffer
-	if err := serialize.EncodeCardanoVK(&buf, vk.(*groth16bls.VerifyingKey)); err != nil {
+	if err := serialize.EncodePortableVK(&buf, vk.(*groth16bls.VerifyingKey)); err != nil {
 		die("encode vk for fingerprint: %v", err)
 	}
 	return buf.Bytes()

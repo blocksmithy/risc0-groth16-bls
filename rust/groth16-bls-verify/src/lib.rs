@@ -10,8 +10,9 @@
 //! 4. kSum = K[0] + Σ publicExt[i]·K[i+1] + C   (publicExt = public ‖ [h_0]);
 //! 5. main pairing:  e(A,B) · e(C, −δ) · e(kSum, −γ) == e(α, β).
 //!
-//! Inputs are the Cardano-v2 byte format (Zcash/IETF compressed points), which the zkcrypto
-//! `bls12_381` crate decodes natively. The on-chain Aiken verifier checks the same equation.
+//! Inputs are the portable-v2 byte format (`*.portable.bin`, formerly `*.cardano.bin`; points in the
+//! Zcash/IETF compressed encoding, which the zkcrypto `bls12_381` crate decodes natively). An
+//! on-chain verifier checks the same equation.
 
 use bls12_381::{
     multi_miller_loop, pairing, G1Affine, G1Projective, G2Affine, G2Prepared, Gt, Scalar,
@@ -35,7 +36,7 @@ pub enum Error {
     PairingCheckFailed,
 }
 
-/// Parsed Cardano-v2 verifying key.
+/// Parsed portable-v2 verifying key.
 pub struct VerifyingKey {
     pub alpha_g1: G1Affine,
     pub beta_g2: G2Affine,
@@ -53,7 +54,7 @@ pub struct CommitmentKey {
     pub g_sigma_neg: G2Affine,
 }
 
-/// Parsed Cardano-v2 proof. `commitments_uncompressed[j]` is the exact 96-byte gnark hash input.
+/// Parsed portable-v2 proof. `commitments_uncompressed[j]` is the exact 96-byte gnark hash input.
 pub struct Proof {
     pub a: G1Affine,
     pub b: G2Affine,
@@ -174,7 +175,7 @@ pub fn parse_proof(bytes: &[u8]) -> Result<Proof, Error> {
     })
 }
 
-/// parse_public reads the Cardano-v2 public.bin (u32 n_inner ‖ u32 n_limbs ‖ scalars(32B BE)).
+/// parse_public reads the portable-v2 public file (u32 n_inner ‖ u32 n_limbs ‖ scalars(32B BE)).
 /// Requires n_limbs == 1 (our native BLS scalars); returns the n_inner field scalars.
 pub fn parse_public(bytes: &[u8]) -> Result<Vec<Scalar>, Error> {
     let mut r = Reader::new(bytes);
@@ -355,10 +356,17 @@ pub fn verify(vk: &VerifyingKey, proof: &Proof, public: &[Scalar]) -> Result<(),
     Ok(())
 }
 
-/// verify_cardano parses the Cardano-v2 vk/proof/public byte blobs and verifies.
-pub fn verify_cardano(vk_bytes: &[u8], proof_bytes: &[u8], public_bytes: &[u8]) -> Result<(), Error> {
+/// verify_portable parses the portable-v2 vk/proof/public byte blobs (`vk.portable.bin`,
+/// `proof.portable.bin`, `public.portable.bin`) and verifies.
+pub fn verify_portable(vk_bytes: &[u8], proof_bytes: &[u8], public_bytes: &[u8]) -> Result<(), Error> {
     let vk = parse_vk(vk_bytes)?;
     let proof = parse_proof(proof_bytes)?;
     let public = parse_public(public_bytes)?;
     verify(&vk, &proof, &public)
+}
+
+/// Former name of [`verify_portable`] (until 2026-12), kept for one release.
+#[deprecated(note = "renamed to verify_portable; this alias is removed in the next release")]
+pub fn verify_cardano(vk_bytes: &[u8], proof_bytes: &[u8], public_bytes: &[u8]) -> Result<(), Error> {
+    verify_portable(vk_bytes, proof_bytes, public_bytes)
 }

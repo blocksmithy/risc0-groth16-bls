@@ -6,7 +6,7 @@
 > risc0 v3.1.0-based fork tag and the new ceremony key. Until then, only `--dev` keys work.
 
 This walks a real RISC Zero guest - the stock `hello-world` example - from execution all the way to a
-BLS12-381 Groth16 proof that verifies, in a single prover call. The proof is in the Cardano wire
+BLS12-381 Groth16 proof that verifies, in a single prover call. The proof is in the portable wire
 format, so the same bytes verify on-chain (Plutus/Aiken BLS12-381 builtins) and off-chain (this repo's
 native Rust verifier).
 
@@ -109,18 +109,19 @@ manual steps between `prove` and a checkable proof.
 
 ## Verifying the proof elsewhere
 
-The receipt's seal is the Cardano-v2 proof; the same bytes verify two other ways:
+The receipt's seal is the portable-v2 proof; the same bytes verify two other ways:
 
 - **On-chain (Cardano).** A Plutus/Aiken script checks the proof with the BLS12-381 pairing builtins.
-  The proof, public inputs, and verifying key are the `proof.cardano.bin` / `public.cardano.bin` /
-  `vk.cardano.bin` byte layout described in [PUBLIC_INPUTS.md](PUBLIC_INPUTS.md).
+  The proof, public inputs, and verifying key are the `proof.portable.bin` / `public.portable.bin` /
+  `vk.portable.bin` byte layout described in [PUBLIC_INPUTS.md](PUBLIC_INPUTS.md) (until 2026-12
+  called `*.cardano.bin`; one release writes both names).
 - **Native Rust, standalone.** Run the `groth16bls` prover directly on an `identity_bls` seal to emit
   those three files, then check them with this repo's verifier:
 
   ```sh
   groth16bls prove --seal seal.bin --out .
-  cargo run -p groth16-bls-verify --bin verify_cardano --release -- \
-    vk.cardano.bin proof.cardano.bin public.cardano.bin
+  cargo run -p groth16-bls-verify --bin verify_portable --release -- \
+    vk.portable.bin proof.portable.bin public.portable.bin
   ```
 
 ## Notes
