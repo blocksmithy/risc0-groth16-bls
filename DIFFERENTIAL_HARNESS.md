@@ -1,162 +1,128 @@
-# Differential verification harness — workstream plan
+# Differential verification harness
 
-Status: **planning** · Branch: `differential-harness` (off `main`) · Owner: TBD
+Status: **v1 implemented** (Phases 0-2) on risc0 v3.1.0 / gnark v0.16.5. Phase 3 (more guest
+programs) is open.
 
-This document is the charter for the full **accept/reject differential** between the in-circuit
-verifier and the authoritative RISC0 Rust verifier. It defines the destination (v1) first, then a
-staged path. Going in steps is fine; this says where we are headed so no step is a dead end.
+The harness is the full **accept/reject differential** between the in-circuit verifier and the
+authoritative RISC0 Rust verifier. ENGINEERING.md §1 sets the correctness target: the circuit must
+*"accept exactly the set of seals the pinned Rust verifier accepts, for the supported verifier
+parameters: nothing more, nothing less."* ENGINEERING.md §8 makes the full differential a release
+blocker. Before the harness, `make diff` only ran hand-picked rejection tests in-circuit; it never ran
+RISC0 and never probed the accept side, so it could not find an **accept-superset** bug (a constraint
+that is too loose).
 
----
+## Running it
 
-## 1. The gap we are closing
-
-ENGINEERING.md §1 sets the correctness target verbatim: the circuit must *"accept exactly the set of
-seals the pinned Rust verifier accepts, for the supported verifier parameters: nothing more, nothing
-less."* ENGINEERING.md §8 makes the full differential a **release blocker**.
-
-What exists today ([`make diff`](Makefile)) is only the **negative half**: a fixed, hand-picked set
-of single-mutation seals asserted to reject **in-circuit only**. It never runs the RISC0 verifier, and
-it never probes the **accept** side. Its structural blind spot is an **accept-superset bug** — a
-constraint that is accidentally *too loose*, so the circuit accepts a seal RISC0 would reject. A
-hand-picked reject list cannot find that; only a mechanical oracle over a broad corpus can.
-
-A recent manual re-verification narrowed the *known* accept-superset divergence to a single item
-(`is_digest_valid`, see §5). That conclusion rests on audit reasoning, not on a mechanical oracle.
-This harness turns "we argued it" into "we measured it, on every input, in CI."
-
-## 2. End state — v1 definition of done
-
-A deterministic, reproducible harness such that, for a corpus of `identity_bls` seals `S`:
-
-```
-for every s ∈ S:   circuit_accepts(s) == risc0_accepts(s)        (modulo the pinned allowlist §5)
+```sh
+make diff        # corpus -> circuit oracle -> RISC0 oracle -> differ; about 5 minutes
 ```
 
-v1 is done when all of the following hold:
+`make diff` regenerates `build/diffharness/` (corpus, `circuit.json`, `risc0.json`) and fails on any
+unexplained difference. Without the fork clone (`RISC0_CLONE`, default `../risc0-poseidon-bls`) it
+runs Phase 1 only: the circuit against the predicted RISC0 verdicts. `go test ./diffharness/` runs the
+fast checks; `DIFFHARNESS_SOLVE=1` adds a real R1CS solve of two seals.
 
-- **Two independent oracles** exist (§3): the Go circuit solver, and the actual upstream RISC0 Rust
-  verifier — not a reimplementation of it.
-- **A seeded, category-targeted corpus** (§4) covers every constraint surface with at least one
-  near-miss mutation, plus the encoding-level near-misses that exercise the allowlist itself.
-- **A differ** joins the two verdict streams, applies the **divergence allowlist** (§5), and **fails**
-  on any unexplained mismatch — *and* fails if a pinned divergence stops occurring on its designated
-  seed (so the allowlist cannot silently rot).
-- Wired into `make diff` (gated on `RISC0_CLONE`), deterministic (seeded; no `Date`/`rand`), and
-  cross-referenced from SOUNDNESS.md's "Accepted divergences" so the two never drift.
+## What it checks
 
-Non-goals for v1: exhaustive accept-set breadth across many guest programs (that is §6 Phase 3);
-formal proof of equivalence (the harness is empirical, bounded by the corpus).
-
-## 3. Architecture — two oracles + a differ
-
-### 3.1 Oracle A — the circuit (this repo, no Rust needed)
+For every seal `s` in the corpus, against one fixed statement (the risc0 v3.1.0 control root
+`e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d`, the BLS identity control id
+`acb4279b0e36f4c80040b8f019ebf13b751b6afeede44e5d320dbd3811e8070d`, and the committed seal's claim digest
+`c6fa1f400c3a610f31cefbad06493e283ff6c1b50fc6fb9d526be2bc70e94e7f`):
 
 ```
-circuitVerdict(seal []uint32) -> Verdict{Accept bool, Stage string, Reason string}
+circuit_accepts(s) == risc0_accepts(s)
 ```
 
-- `stark.AssignReceipt(seal, 50)` — a `ValidateSeal`/parse error ⇒ `Reject{Stage:"assign"}`
-  (this is where wrong length / trailing data / wrong committed po2 are caught, structurally, by the
-  fixed-size witness arrays).
-- `test.IsSolved(stark.ReceiptTemplate(50), witness, BLS12-381)` — `nil` ⇒ `Accept`; a constraint
-  failure ⇒ `Reject{Stage:"solve"}`.
-- Solver-only (seconds/seal), no Setup/Prove. A release variant MAY run full prove+verify on the
-  accept set; the solver verdict is identical to a real prover's accept/reject because it is the same
-  constraint system.
+The statement is fixed on both sides because a relying party checks the proof against those
+values: a seal that proves a different claim must count as a rejection, on both sides.
 
-### 3.2 Oracle B — RISC0 Rust (the pinned fork, `RISC0_CLONE`)
+## Architecture
 
-A small `verify_seal` binary in `risc0-poseidon-bls` that reads a `seal.bin`, runs the **actual**
-`risc0_zkp` verify path for the `identity_bls`/`poseidon_bls` succinct receipt, and prints
-`{"accept": bool, "reason": "..."}`. It is the authority; we never diff against a second copy of our
-own logic.
+**Corpus** (`go/diffharness/corpus.go`, `make diff` writes it to `build/diffharness/corpus/`).
+Deterministic (fixed seed). Base = `testdata/identity_bls/seal.bin`. Every case carries its predicted
+verdict and, for the circuit, the stage at which it must reject. The seal layout is derived
+independently from RISC0's read order (`layout.go`) and cross-checked against `go/stark`'s parser.
 
-### 3.3 Corpus generator (this repo)
+**Oracle A, the circuit** (`go/diffharness/circuit.go`). The seal goes through `stark.AssignReceipt`
+exactly as for the prover (rejection there = stage `assign`: length, po2, encoding canonicality), the
+public inputs are pinned to the statement, and the **compiled production R1CS**
+(`ReceiptTemplate(50)`, the constraint system the ceremony keys, not gnark's test engine) is solved
+with honest hints (rejection = stage `solve`). The bsb22 commitment placeholder is replaced by a
+deterministic stand-in so verdicts are reproducible.
 
-Deterministic, seeded. Base = `testdata/identity_bls/seal.bin` (the known accepting seal). Emits one
-mutation descriptor per generated seal, organized by constraint surface (§4).
+**Oracle B, RISC0** (`rust/risc0-seal-oracle`). Builds the `SuccinctReceipt` that `identity_bls`
+returns for the seal (hashfn `poseidon_bls`, control id in its depth-8 control group, claim pruned to
+the statement's digest, the matching verifier parameters) and calls the pinned fork's own
+`SuccinctReceipt::verify_integrity_with_context`. Nothing of the verifier is reimplemented; a panic
+counts as a rejection. The crate depends on the fork clone by path and is built only by
+`make diff` / `make diff-risc0`. Its computed control-group root
+`397b3eebd8db4628b5eb6d3a049800e37a88cbb095789f26c63635f9aa5c9561` equals the control root of the real
+identity_bls receipt (printed by the fork's fixture-dump run).
 
-### 3.4 Differ
+**Differ** (`go/diffharness/differ.go`). Joins on case id and fails if an oracle verdict is missing, if
+the two oracles read different bytes (each reports the SHA-256 of the file it read), if circuit and
+RISC0 disagree, or if a verdict differs from the corpus prediction (a wrong prediction is fixed in the
+corpus, not ignored).
 
-Joins on `seal_id`; classifies each into `{agree-accept, agree-reject, circuit-only-accept,
-risc0-only-accept}`; applies the allowlist (§5); a residual mismatch fails. An allowlisted divergence
-that did **not** occur on its designated seed also fails (anti-rot).
+## Corpus (106 cases)
 
-## 4. Corpus taxonomy
+| Family | Cases | Mutation | Expected (both oracles) |
+|---|---:|---|---|
+| positive | 1 | the committed seal | accept |
+| length | 4 | truncate a word, append a word, drop the last query, empty | reject (circuit: assign) |
+| po2 | 3 | committed po2 set to 0, 17, 19 | reject (assign) |
+| globals | 8 | control-root word, its padding word, claim-digest halves changed; two encoding twins | reject (solve / assign) |
+| prefix regions | 28 | every group top, U coefficients, FRI round tops, final layer: first and last element changed, first element encoding twin | reject (solve / assign) |
+| query openings | 44 | every leaf and path of queries 0 and 49 changed, query 0 encoding twins, two regions of query 25 | reject (solve / assign) |
+| structure | 2 | query openings swapped / duplicated | reject (solve) |
+| random | 16 | seeded single-value changes anywhere but the po2 word | reject (solve) |
 
-Most random mutations are rejected trivially by both sides; the value is in **targeted near-misses**,
-one per surface, plus the **encoding-level** mutations that are the only place the two oracles may
-legitimately diverge.
+"Changed" keeps the encoding canonical (field word stays below P, digest below r), so the rejection
+must come from the proof checks. An "encoding twin" keeps the value but makes the encoding
+non-canonical (field word + P, digest + r): RISC0 rejects it at its read boundary, and so must the
+seal parser. These are the cases where the oracles diverged before 2026-11-30 (D1).
 
-| Surface | Mutation | RISC0 | Circuit | Note |
-|---|---|---|---|---|
-| (none) real seal | — | accept | accept | the load-bearing positive |
-| globals field word | flip to a different canonical value | reject | reject | breaks the STARK |
-| globals field word | set non-canonical (≥ p) | reject | reject (`IngestElem`) | canonicality |
-| globals[32] po2 | set ≠ 18 | accept\* | reject | **divergence D2** (\*if RISC0 accepts other po2) |
-| group top / sibling digest | tamper (canonical) | reject | reject | breaks Merkle opening |
-| group top / sibling digest | non-canonical encoding (≥ r) | reject | **accept** | **divergence D1** (`is_digest_valid`) |
-| U-coeff word | non-canonical | reject | reject | canonicality |
-| FRI leaf / final coeff | tamper | reject | reject | breaks fold / final layer |
-| query path sibling | tamper | reject | reject | breaks opening |
-| seal | truncate / append a word | reject | reject (assign) | fixed-size arrays |
+## Results (2026-12-01, risc0 fork `0ad5251a8573b7620f74ae0fe6fe292b91d12eac`, circuit 5,898,962 R1CS)
 
-The **D1 and D2 rows are the point**: they are the only rows where the oracles are *expected* to
-differ, so they validate the allowlist itself. If we cannot construct a seal that actually exhibits a
-row (notably D1's non-canonical digest), that is recorded as a limitation, not silently dropped.
+- **106 cases, 0 failing.** RISC0 accepts exactly the base seal, as does the circuit; all 105
+  mutations are rejected by both, every one at the predicted circuit stage (32 assign, 73 solve).
+- RISC0's reasons match the mutation: encoding twins and length cases "invalid receipt format", value
+  changes "verification indicates proof is invalid", code-group top changes "control_id mismatch".
+- **The harness catches an accept-superset bug.** With the seal parser's canonicality checks removed
+  (a temporary local edit, the pre-2026-11-30 behaviour behind D1), `make diff`'s differ fails with
+  exactly 25 cases: every encoding twin is accepted by the circuit and rejected by RISC0
+  (`DIVERGENCE`); the other 81 cases still agree.
 
-## 5. Divergence allowlist (single source of truth)
+## Divergence allowlist
 
-The in-circuit accept set differs from RISC0's by exactly these, and the harness encodes them
-declaratively (generator + expected verdicts + rationale). This list is the machine-checkable twin of
-SOUNDNESS.md "Accepted divergences":
+The differ tolerates no divergence. These are pinned but cannot be exercised by the corpus
+(`Allowlist` in `differ.go`, the twin of SOUNDNESS.md "Accepted divergences"):
 
-- **D1 — `is_digest_valid` (accept-superset, benign).** A digest whose 32-byte encoding is ≥ r:
-  RISC0 rejects; the circuit carries digests as Fr wires (reduced mod r) and accepts. Benign because
-  the proven public outputs (`claim_digest`, `control_root`, `control_id`) derive **only** from
-  `IngestElem`-canonical globals and the re-derived code root — never from a digest wire — so it
-  proves the *same* claim.
-- **D2 — po2 narrowing (reject-superset / stricter).** The circuit pins `globals[32] == decode(18)`;
-  any other po2 is rejected even if RISC0's parameter range would accept it.
-- **D4 — `E4Inv` zero divisor (reject-superset / completeness-only).** A zero FRI/DEEP divisor makes
-  the circuit unsatisfiable vs RISC0's silent-0; only reachable on a dishonest query point.
+- **D1 `is_digest_valid` (accept-superset): closed 2026-11-30.** The seal parser now rejects digests
+  >= r and field words >= P, as RISC0 does; the encoding-twin cases check it.
+- **D2 po2 pinned to 18 (circuit stricter).** Not exercisable: identity_bls always proves at recursion
+  po2 18, and a seal for another po2 has another length, which both oracles reject.
+- **D4 zero `E4Inv` divisor (circuit stricter, completeness only).** Not exercisable by seal mutation:
+  it needs a query point where a DEEP/FRI divisor vanishes, which the transcript does not let a seal
+  choose. Audit-only.
 
-Deliberately **not** divergences (clarification that sharpens the audit): the circuit does **not**
-narrow by program or control root in-circuit — `BindClaim` binds `code_root` and the even globals to
-the `control_id` / `control_root` **public inputs** (no constant compare); that narrowing is the
-on-chain verifier's job. So the only in-circuit narrowing is **D2**. Grinding/PoW is genuinely absent
-in RISC0's `fri_verify` (correctly omitted, not a divergence). `hashfn` is metadata the seal does not
-carry; the circuit is hard-wired to `poseidon_bls`.
+The circuit does not narrow by program or control root in-circuit: `BindClaim` binds the code root
+and the control-root globals to public inputs, and the relying party checks those. Grinding/PoW is
+absent from RISC0's `fri_verify`; `hashfn` is receipt metadata, not part of the seal.
 
-## 6. Phased delivery
+## Limits
 
-- **Phase 0 — circuit oracle + corpus (this repo, no Rust).** Oracle A (§3.1) + the seeded corpus
-  generator (§3.3) + a checked-in golden "verdict manifest" over the full corpus. Deliverable:
-  `go test ./.../diffharness` reproduces the circuit verdict deterministically; immediately
-  supersedes the hand-picked negative suite with a mechanically generated, broader one.
-- **Phase 1 — predicted-oracle differential (this repo, no Rust).** A spec-derived "expected RISC0
-  verdict" per mutation class + the differ + the allowlist (§5). Deliverable: a self-contained
-  differential that fails on accept-superset regressions using the prediction as a stand-in oracle —
-  CI-able without the fork. Weaker than ground truth (a prediction can be wrong); it is scaffolding
-  and regression value, not authority.
-- **Phase 2 — true Rust oracle (needs `RISC0_CLONE`).** The `verify_seal` binary (§3.2) + a driver
-  that shells out per corpus seal + the real two-sided differ wired into `make diff`, gated on
-  `RISC0_CLONE`. Deliverable: the real differential; it confirms or corrects every Phase-1 prediction
-  and the allowlist. **This is v1.**
-- **Phase 3 — accept-set breadth (stretch).** Re-prove additional guest programs (distinct
-  journals/claims) to broaden the accept side beyond mutations of one seal, plus a constraint-coverage
-  report: which surfaces have a near-miss that flips exactly one oracle (the "load-bearing constraint"
-  map).
+- **One base seal, one guest program.** The accept side is exercised by a single valid seal; every
+  other case is a near-miss of it. Phase 3 below broadens this.
+- **Honest-hint solving.** The circuit oracle asks whether the honest prover finds a satisfying
+  witness. Whether a dishonest prover could satisfy the R1CS for a seal RISC0 rejects (free or
+  forgeable hints) is the subject of the R1CS under-constraint audit (SOUNDNESS.md §11), not of this
+  harness.
+- **Sampling.** Every surface has near-misses, but not every word: the harness is empirical, not a
+  proof of equivalence.
 
-## 7. Risks & open questions
+## Phase 3 (open): accept-set breadth
 
-- **Constructing D1 / D4 seals.** A non-canonical digest (D1) or a zero `E4Inv` divisor (D4) may need
-  deliberate crafting rather than random mutation. If a row is infeasible to realize, document why and
-  fall back to audit-only for that row (do not pretend it is covered).
-- **Solver vs prover fidelity.** `test.IsSolved` must reject exactly when a real prover would. It
-  should (same R1CS); a release gate adds a full prove+verify on the accept set to confirm.
-- **Prediction drift (Phase 1).** The Phase-1 predicted oracle is only as good as the spec reading;
-  Phase 2 is what makes verdicts authoritative. Phase 1 must never be presented as ground truth.
-- **Determinism / CI.** Everything seeded; no network, no `Date.now`/`rand`. Phases 0–1 run in this
-  repo's CI unconditionally; Phase 2 is gated on the fork checkout, like the existing
-  `verify-constants` and `kat-regen` targets.
+Prove more guest programs (different journals and claims) through the fork's public `identity_bls`
+entrypoint, add their seals as further positives (each with its own claim digest in the statement),
+and report which constraint surfaces have a near-miss that flips exactly one oracle.
