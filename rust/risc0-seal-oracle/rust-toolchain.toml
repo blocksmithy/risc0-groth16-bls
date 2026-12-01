@@ -1,0 +1,4 @@
+[toolchain]
+# The fork's toolchain pin (risc0 v3.1.0 rust-toolchain.toml).
+channel = "1.97.1"
+profile = "minimal"

@@ -1,0 +1,21 @@
+[package]
+name = "risc0-seal-oracle"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Differential-harness oracle: the pinned RISC0 fork's succinct-receipt verifier over a corpus of identity_bls seals (DIFFERENTIAL_HARNESS.md)"
+
+# Standalone on purpose: not part of any workspace and not built by any default target. Only the
+# differential harness (`make diff` with the fork clone present) builds it.
+[workspace]
+
+[dependencies]
+# The pinned BLS fork (tag v3.1.0-bls.1, see UPSTREAM.md), from the local clone next to this repo
+# (RISC0_CLONE = ../risc0-poseidon-bls). Path dependencies: nothing is fetched.
+risc0-circuit-recursion = { path = "../../../risc0-poseidon-bls/risc0/circuit/recursion", default-features = false }
+# `prove` only for the poseidon_bls hash suite, which the fork compiles under that feature.
+risc0-zkp = { path = "../../../risc0-poseidon-bls/risc0/zkp", default-features = false, features = ["std", "prove"] }
+risc0-zkvm = { path = "../../../risc0-poseidon-bls/risc0/zkvm", default-features = false, features = ["std"] }
+# SuccinctReceipt is #[non_exhaustive]: it can only be built through its own serde derive. Also
+# writes the verdict file.
+serde_json = "1.0"

@@ -1,5 +1,6 @@
 # Build artifacts
 /bin/
+/build/
 **/target/
 /go/groth16bls
 /go/groth16bls-gpu
