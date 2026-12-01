@@ -1,6 +1,7 @@
 package diffharness
 
 import (
+	"encoding/hex"
 	"fmt"
 	"math/rand/v2"
 	"strings"
@@ -8,8 +9,9 @@ import (
 
 // Circuit stages at which a seal can be rejected.
 const (
-	StageAssign = "assign" // seal -> witness (length, po2, encoding canonicality)
-	StageSolve  = "solve"  // the compiled R1CS is unsatisfiable for this witness
+	StageStatement = "statement" // statement -> public inputs (a control id >= r has no Fr encoding)
+	StageAssign    = "assign"    // seal -> witness (length, po2, encoding canonicality)
+	StageSolve     = "solve"     // the compiled R1CS is unsatisfiable for this witness
 )
 
 // Expectation is the predicted verdict for a case: Accept is the expected verdict of RISC0 and of
@@ -20,13 +22,39 @@ type Expectation struct {
 	Stage  string `json:"circuit_stage,omitempty"`
 }
 
-// Case is one corpus entry.
+// Case is one corpus entry. Statement, if set, replaces the default statement for this case.
 type Case struct {
 	ID          string      `json:"id"`
 	Surface     string      `json:"surface"`
 	Description string      `json:"description"`
 	Expect      Expectation `json:"expect"`
+	Statement   *Statement  `json:"statement,omitempty"`
 	Seal        []uint32    `json:"-"`
+}
+
+func withClaim(h string) Statement       { s := DefaultStatement; s.ClaimDigest = h; return s }
+func withControlRoot(h string) Statement { s := DefaultStatement; s.ControlRoot = h; return s }
+func withControlID(h string) Statement   { s := DefaultStatement; s.ControlID = h; return s }
+
+// flipBit flips the lowest bit of byte i of a hex digest.
+func flipBit(h string, i int) string {
+	b, _ := hex.DecodeString(h)
+	b[i] ^= 1
+	return hex.EncodeToString(b)
+}
+
+// controlIDPlusR returns the 32-byte digest whose little-endian value is the control id's plus r.
+func controlIDPlusR(h string) (string, error) {
+	v, err := DigestToFr(h)
+	if err != nil {
+		return "", err
+	}
+	v.Add(v, blsR) // < 2r < 2^256
+	be := v.FillBytes(make([]byte, 32))
+	for i, j := 0, 31; i < j; i, j = i+1, j-1 {
+		be[i], be[j] = be[j], be[i]
+	}
+	return hex.EncodeToString(be), nil
 }
 
 // randomSeed fixes the seeded random family; changing it changes the corpus.
@@ -55,6 +83,42 @@ func Generate(base []uint32) ([]Case, error) {
 
 	// The load-bearing positive.
 	add("positive/base", "positive", "the committed seal, unchanged", acceptBoth, clone(base), nil)
+
+	// Statement: the unchanged seal judged against a wrong statement. Both must reject; the circuit
+	// at solve (BindClaim), except a control id with no Fr encoding, which a relying party cannot
+	// even express as a public input.
+	plusR, err := controlIDPlusR(ControlID)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range []struct {
+		id, desc string
+		st       Statement
+		e        Expectation
+	}{
+		{"claim-first-bit", "claim digest, lowest bit of byte 0 flipped",
+			withClaim(flipBit(ClaimDigest, 0)), rejectSolve},
+		{"claim-last-bit", "claim digest, lowest bit of byte 31 flipped",
+			withClaim(flipBit(ClaimDigest, 31)), rejectSolve},
+		{"claim-halves-swapped", "claim digest with its 16-byte halves swapped",
+			withClaim(ClaimDigest[32:] + ClaimDigest[:32]), rejectSolve},
+		{"claim-v3.0.5-seal", "claim digest of the previous (v3.0.5) fixture seal",
+			withClaim("ebab934ddc79d3601d84192a471489b1dbc920753cc2a805fa274c801e4bf838"), rejectSolve},
+		{"control-root-v3.0.5", "risc0 v3.0.5 ALLOWED_CONTROL_ROOT",
+			withControlRoot("a54dc85ac99f851c92d7c96d7318af41dbe7c0194edfcc37eb4d422a998c1f56"), rejectSolve},
+		{"control-root-first-bit", "control root, lowest bit of byte 0 flipped",
+			withControlRoot(flipBit(ControlRoot, 0)), rejectSolve},
+		{"control-id-v3.0.5", "risc0 v3.0.5 BLS_IDENTITY_CONTROL_ID",
+			withControlID("5b53e73e4d7c7a440567053460d07f582c62b6b9dafd1cb6e116092068409368"), rejectSolve},
+		{"control-id-bn254", "risc0 v3.1.0 BN254_IDENTITY_CONTROL_ID (the other identity program)",
+			withControlID("de81d091ba14062acb5023b3b36deee95624e3fd47475cb7ff64aed5f9eac20a"), rejectSolve},
+		{"control-id-plus-r", "BLS identity control id + r: other bytes, same value mod r",
+			withControlID(plusR), Expectation{Stage: StageStatement}},
+	} {
+		st := s.st
+		cases = append(cases, Case{ID: "statement/" + s.id, Surface: "statement", Description: s.desc,
+			Expect: s.e, Statement: &st, Seal: clone(base)})
+	}
 
 	// Length. RISC0 reads exactly the layout and rejects trailing data (read_iop verify_complete).
 	add("length/truncate-1", "length", "last word removed", rejectAssign, clone(base[:len(base)-1]), nil)

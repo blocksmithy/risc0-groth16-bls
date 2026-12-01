@@ -83,7 +83,7 @@ func circuit(args []string) error {
 		return err
 	}
 	t0 := time.Now()
-	o, err := diffharness.NewCircuitOracle(m.ClaimDigest)
+	o, err := diffharness.NewCircuitOracle()
 	if err != nil {
 		return err
 	}
@@ -96,14 +96,15 @@ func circuit(args []string) error {
 			"claim_digest":   m.ClaimDigest,
 		},
 	}
-	for i, c := range m.Cases {
+	for i := range m.Cases {
+		c := &m.Cases[i]
 		t := time.Now()
 		seal, sum, rerr := diffharness.ReadSealFile(filepath.Join(*dir, c.File))
 		var v diffharness.Verdict
 		if rerr != nil {
 			v = diffharness.Verdict{Stage: "read", Reason: rerr.Error()}
 		} else {
-			v = o.Decide(seal)
+			v = o.Decide(seal, m.StatementFor(c))
 		}
 		v.ID, v.SHA256 = c.ID, sum
 		vf.Verdicts = append(vf.Verdicts, v)

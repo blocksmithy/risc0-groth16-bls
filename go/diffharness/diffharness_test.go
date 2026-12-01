@@ -55,34 +55,46 @@ func TestLayoutMatchesParser(t *testing.T) {
 	}
 }
 
-// TestStatement checks that the fixed statement is the base seal's: its claim digest is the one in
-// the seal's globals, and the control root / control id equal go/stark's constants.
+// TestStatement checks that the default statement is the base seal's: its public inputs equal the
+// ones the prover assigns (claim digest from the seal's globals, control root and control id from
+// go/stark's constants).
 func TestStatement(t *testing.T) {
 	c, err := stark.AssignReceipt(baseSeal(t), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lo, hi, err := SplitDigest(ClaimDigest)
+	p, err := StatementPublics(DefaultStatement)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ClaimDigestLow.(*big.Int).Cmp(lo) != 0 || c.ClaimDigestHigh.(*big.Int).Cmp(hi) != 0 {
-		t.Fatalf("ClaimDigest %s is not the base seal's claim digest", ClaimDigest)
+	for _, x := range []struct {
+		name      string
+		got, want any
+	}{
+		{"control root low", p.ControlRootLow, c.ControlRootLow},
+		{"control root high", p.ControlRootHigh, c.ControlRootHigh},
+		{"claim digest low", p.ClaimDigestLow, c.ClaimDigestLow},
+		{"claim digest high", p.ClaimDigestHigh, c.ClaimDigestHigh},
+		{"control id", p.ControlID, c.ControlID},
+	} {
+		if x.got.(*big.Int).Cmp(x.want.(*big.Int)) != 0 {
+			t.Errorf("%s: statement %v, assigned %v", x.name, x.got, x.want)
+		}
 	}
-	crLo, crHi, _ := SplitDigest(ControlRoot)
-	wantLo, wantHi := stark.ControlRootSplit()
-	if crLo.Cmp(wantLo) != 0 || crHi.Cmp(wantHi) != 0 {
-		t.Fatalf("ControlRoot %s differs from go/stark's control root", ControlRoot)
-	}
-	b := make([]byte, 32)
-	if _, err := fmt.Sscanf(ControlID, "%x", &b); err != nil {
+}
+
+// TestStatementControlIDPlusR checks the aliasing case: BLS_IDENTITY_CONTROL_ID + r is a different
+// 32-byte digest with the same value mod r, and must not become a public input.
+func TestStatementControlIDPlusR(t *testing.T) {
+	h, err := controlIDPlusR(ControlID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for i, j := 0, 31; i < j; i, j = i+1, j-1 { // digest_to_fr: little-endian bytes
-		b[i], b[j] = b[j], b[i]
+	if h == ControlID {
+		t.Fatal("plus-r digest equals the control id")
 	}
-	if new(big.Int).SetBytes(b).Cmp(stark.ControlIDFr()) != 0 {
-		t.Fatalf("ControlID %s differs from go/stark's control id", ControlID)
+	if _, err := StatementPublics(withControlID(h)); err == nil {
+		t.Fatal("control id + r accepted as a public input")
 	}
 }
 
@@ -125,8 +137,8 @@ func TestAssignStagePredictions(t *testing.T) {
 		if (err != nil) != (c.Expect.Stage == StageAssign) {
 			t.Errorf("%s: AssignReceipt error %v, predicted stage %q", c.ID, err, c.Expect.Stage)
 		}
-		if c.ID != "positive/base" && sha256.Sum256(sealBytes(c.Seal)) == baseSum {
-			t.Errorf("%s: seal identical to the base", c.ID)
+		if c.ID != "positive/base" && c.Statement == nil && sha256.Sum256(sealBytes(c.Seal)) == baseSum {
+			t.Errorf("%s: seal identical to the base and no statement change", c.ID)
 		}
 	}
 }
@@ -172,18 +184,21 @@ func TestCircuitOracle(t *testing.T) {
 		t.Skip("set DIFFHARNESS_SOLVE=1 (compiles and solves the production circuit)")
 	}
 	base := baseSeal(t)
-	o, err := NewCircuitOracle(ClaimDigest)
+	o, err := NewCircuitOracle()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v := o.Decide(base); !v.Accept {
+	if v := o.Decide(base, DefaultStatement); !v.Accept {
 		t.Fatalf("base seal rejected: %s %s", v.Stage, v.Reason)
 	}
 	s, err := bump(base, QueryStart())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v := o.Decide(s); v.Accept || v.Stage != StageSolve {
+	if v := o.Decide(s, DefaultStatement); v.Accept || v.Stage != StageSolve {
 		t.Fatalf("mutated seal: %+v", v)
+	}
+	if v := o.Decide(base, withClaim(flipBit(ClaimDigest, 0))); v.Accept || v.Stage != StageSolve {
+		t.Fatalf("wrong claim digest: %+v", v)
 	}
 }

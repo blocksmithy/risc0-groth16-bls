@@ -24,16 +24,33 @@ const (
 )
 
 // ManifestVersion changes whenever the manifest or verdict format changes.
-const ManifestVersion = 1
+const ManifestVersion = 2
+
+// Statement is what a relying party checks a seal against (hex RISC0 digests). A case without its
+// own statement uses the manifest's.
+type Statement struct {
+	ClaimDigest string `json:"claim_digest"`
+	ControlRoot string `json:"control_root"`
+	ControlID   string `json:"control_id"`
+}
+
+// DefaultStatement is the statement of the committed seal.
+var DefaultStatement = Statement{ClaimDigest: ClaimDigest, ControlRoot: ControlRoot, ControlID: ControlID}
 
 // Manifest describes a generated corpus directory: <dir>/manifest.json + <dir>/seals/<file>.
 type Manifest struct {
-	Version     int            `json:"version"`
-	BaseSHA256  string         `json:"base_sha256"`
-	ClaimDigest string         `json:"claim_digest"`
-	ControlRoot string         `json:"control_root"`
-	ControlID   string         `json:"control_id"`
-	Cases       []ManifestCase `json:"cases"`
+	Version    int    `json:"version"`
+	BaseSHA256 string `json:"base_sha256"`
+	Statement
+	Cases []ManifestCase `json:"cases"`
+}
+
+// StatementFor returns the statement a case is judged against.
+func (m *Manifest) StatementFor(c *ManifestCase) Statement {
+	if c.Statement != nil {
+		return *c.Statement
+	}
+	return m.Statement
 }
 
 // ManifestCase is a Case with the file its seal was written to and that file's SHA-256.
@@ -102,7 +119,7 @@ func WriteCorpus(dir string, base []uint32) (*Manifest, error) {
 	}
 	baseSum := sha256.Sum256(sealBytes(base))
 	m := &Manifest{Version: ManifestVersion, BaseSHA256: hex.EncodeToString(baseSum[:]),
-		ClaimDigest: ClaimDigest, ControlRoot: ControlRoot, ControlID: ControlID}
+		Statement: DefaultStatement}
 	for _, c := range cases {
 		b := sealBytes(c.Seal)
 		sum := sha256.Sum256(b)
