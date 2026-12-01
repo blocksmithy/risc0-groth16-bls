@@ -1,7 +1,7 @@
 # Differential verification harness
 
-Status: **v1 implemented** (Phases 0-2) on risc0 v3.1.0 / gnark v0.16.5. Phase 3 (more guest
-programs) is open.
+Status: **v1 implemented** (Phases 0-2) on risc0 v3.1.0 / gnark v0.16.5, with wrong-statement cases
+and mutation testing. Open: more valid seals (Phase 3) and a crafted-proof corpus (Phase 4).
 
 The harness is the full **accept/reject differential** between the in-circuit verifier and the
 authoritative RISC0 Rust verifier. ENGINEERING.md §1 sets the correctness target: the circuit must
@@ -18,7 +18,8 @@ make diff        # corpus -> circuit oracle -> RISC0 oracle -> differ; about 5 m
 ```
 
 `make diff` regenerates `build/diffharness/` (corpus, `circuit.json`, `risc0.json`) and fails on any
-unexplained difference. Without the fork clone (`RISC0_CLONE`, default `../risc0-poseidon-bls`) it
+unexplained difference. `make diff-mutants` (after `make diff`, about 45 minutes) runs the mutation
+testing below. Without the fork clone (`RISC0_CLONE`, default `../risc0-poseidon-bls`) it
 runs Phase 1 only: the circuit against the predicted RISC0 verdicts. `go test ./diffharness/` runs the
 fast checks; `DIFFHARNESS_SOLVE=1` adds a real R1CS solve of two seals.
 
@@ -34,7 +35,10 @@ circuit_accepts(s) == risc0_accepts(s)
 ```
 
 The statement is fixed on both sides because a relying party checks the proof against those
-values: a seal that proves a different claim must count as a rejection, on both sides.
+values: a seal that proves a different claim must count as a rejection, on both sides. The
+`statement` cases vary it instead of the seal. The circuit side converts a statement to public
+inputs as a relying party does (`split_digest`; `digest_to_fr` for the control id, rejecting values
+>= r, so a different 32-byte control id cannot alias to the same public input).
 
 ## Architecture
 
@@ -64,11 +68,12 @@ the two oracles read different bytes (each reports the SHA-256 of the file it re
 RISC0 disagree, or if a verdict differs from the corpus prediction (a wrong prediction is fixed in the
 corpus, not ignored).
 
-## Corpus (106 cases)
+## Corpus (115 cases)
 
 | Family | Cases | Mutation | Expected (both oracles) |
 |---|---:|---|---|
 | positive | 1 | the committed seal | accept |
+| statement | 9 | the committed seal against a wrong statement: claim digest (bit flips, swapped halves, the v3.0.5 seal's claim), control root (v3.0.5, bit flip), control id (v3.0.5, BN254 identity, BLS identity + r) | reject (circuit: solve; the + r case at statement conversion) |
 | length | 4 | truncate a word, append a word, drop the last query, empty | reject (circuit: assign) |
 | po2 | 3 | committed po2 set to 0, 17, 19 | reject (assign) |
 | globals | 8 | control-root word, its padding word, claim-digest halves changed; two encoding twins | reject (solve / assign) |
@@ -84,14 +89,52 @@ seal parser. These are the cases where the oracles diverged before 2026-11-30 (D
 
 ## Results (2026-12-01, risc0 fork `0ad5251a8573b7620f74ae0fe6fe292b91d12eac`, circuit 5,898,962 R1CS)
 
-- **106 cases, 0 failing.** RISC0 accepts exactly the base seal, as does the circuit; all 105
-  mutations are rejected by both, every one at the predicted circuit stage (32 assign, 73 solve).
+- **115 cases, 0 failing.** RISC0 accepts exactly the base seal, as does the circuit; all 114
+  other cases are rejected by both, every one at the predicted circuit stage (32 assign, 81 solve,
+  1 statement).
 - RISC0's reasons match the mutation: encoding twins and length cases "invalid receipt format", value
   changes "verification indicates proof is invalid", code-group top changes "control_id mismatch".
+  For the control id + r statement, RISC0 panics computing the control-group root (poseidon_bls
+  `hash_pair` on a digest >= r); a panic counts as a rejection.
 - **The harness catches an accept-superset bug.** With the seal parser's canonicality checks removed
   (a temporary local edit, the pre-2026-11-30 behaviour behind D1), `make diff`'s differ fails with
   exactly 25 cases: every encoding twin is accepted by the circuit and rejected by RISC0
   (`DIVERGENCE`); the other 81 cases still agree.
+
+## Mutation testing (`make diff-mutants`)
+
+How strong is the corpus? Each mutant (`go/diffharness/mutants.go`) removes one check from a copy
+of the module; `cmd/diffmutants` builds the circuit oracle from that copy, reruns it on the corpus
+and diffs against the RISC0 verdicts (a circuit mutant cannot change those). A mutant is *killed* if
+the differential fails. Every mutant records its expected outcome and the run fails if any outcome
+changes, so the mutation score is pinned too. Measured 2026-12-01 on the 115-case corpus:
+
+| Check removed | Outcome | Killed by / why it survives |
+|---|---|---|
+| claim: control-root binding | killed | 2 statement cases |
+| claim: claim-digest binding | killed | 4 statement cases |
+| claim: code root = control id | killed | 2 statement cases |
+| Merkle: root compare | killed | 26 path cases (siblings feed no other check) |
+| transcript: check-root commit | killed | the valid seal (challenges diverge from RISC0's) |
+| driver: po2 pin | survives | masked: the seal parser rejects po2 != 18 first |
+| BabyBear: canonicality predicate | survives | masked: the seal parser rejects encoding twins first (the in-circuit check is defence in depth) |
+| claim: 16-bit half checks | survives | needs an otherwise valid seal with a half >= 2^16 (crafted proof) |
+| sponge: divmod remainder range | survives | needs a dishonest hint (R1CS audit domain) |
+| DEEP-ALI validity | survives | needs a crafted proof |
+| FRI goal consistency | survives | needs a crafted proof |
+| FRI final layer | survives | needs a crafted proof |
+
+Two findings:
+
+- The three claim-binding mutants are killed **only** by the `statement` cases: the first corpus
+  (106 cases, without them) would not have noticed the claim or control binding being deleted.
+- The **algebraic STARK checks** (DEEP-ALI validity, FRI) cannot be tested by seal mutations: any
+  changed seal value breaks a Merkle opening or the transcript before it reaches them. Their
+  correctness rests on the real-seal KATs with negatives (`TestComputeCheckRealSeal`,
+  `TestVerifyFRIQueryReal`, ...) and the constraint map, not on this harness. Testing them
+  differentially needs seals that are consistent everywhere except in the algebra, i.e. seals from a
+  modified RISC0 prover (for example a trace cell corrupted after witness generation, with the proof
+  completed honestly from there).
 
 ## Divergence allowlist
 
@@ -120,9 +163,20 @@ absent from RISC0's `fri_verify`; `hashfn` is receipt metadata, not part of the 
   harness.
 - **Sampling.** Every surface has near-misses, but not every word: the harness is empirical, not a
   proof of equivalence.
+- **Near-misses only.** Seal mutations cannot reach the algebraic checks (see mutation testing);
+  that needs a crafted-proof corpus.
 
 ## Phase 3 (open): accept-set breadth
 
 Prove more guest programs (different journals and claims) through the fork's public `identity_bls`
 entrypoint, add their seals as further positives (each with its own claim digest in the statement),
-and report which constraint surfaces have a near-miss that flips exactly one oracle.
+and generate the same near-misses from each. Every proving run also randomizes the seal (query
+positions, values), so even re-proving one guest widens the accept side; this is what would catch a
+completeness bug (the circuit rejecting a valid seal that hits an edge value).
+
+## Phase 4 (open): crafted proofs
+
+Seals from a modified RISC0 prover that are consistent everywhere except in one algebraic check (a
+corrupted trace cell, a wrong FRI fold, a wrong final-layer coefficient), with the rest of the proof
+completed honestly. RISC0 must reject each; so must the circuit. These are the only cases that can
+kill the DEEP-ALI and FRI mutants above.
