@@ -1,0 +1,189 @@
+package diffharness
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"math/big"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/pitcon/stark-to-snark-bls/go/stark"
+)
+
+func baseSeal(t *testing.T) []uint32 {
+	t.Helper()
+	s, _, err := ReadSealFile(filepath.Join("..", "..", "testdata", "identity_bls", "seal.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func parseSeal(s []uint32) error {
+	if _, err := stark.ParsePrefix(s); err != nil {
+		return err
+	}
+	_, err := stark.ParseQueries(s)
+	return err
+}
+
+// TestLayoutMatchesParser cross-checks the layout derived here with go/stark's parser: giving the
+// first element of a region a non-canonical encoding must make the parser fail on exactly that word
+// (field) or digest (8 words), which pins both the offset and the word kind of every region.
+func TestLayoutMatchesParser(t *testing.T) {
+	if QueryStart() != 4717 || QueryWords() != 1019 || QueryStart()+nQueries*QueryWords() != SealWords {
+		t.Fatalf("layout sizes: query start %d, query words %d", QueryStart(), QueryWords())
+	}
+	base := baseSeal(t)
+	regions := append(PrefixRegions(), QueryRegions(0)...)
+	regions = append(regions, QueryRegions(nQueries-1)...)
+	for _, r := range regions {
+		s, err := encodingTwin(base, r.Off)
+		if err != nil {
+			t.Fatalf("%s: %v", r.Name, err)
+		}
+		err = parseSeal(s)
+		want := fmt.Sprintf("word %d: non-canonical field element", r.Off)
+		if r.Kind == DigestWords {
+			want = fmt.Sprintf("words %d..%d: non-canonical digest", r.Off, r.Off+7)
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s (offset %d): parser error %v, want %q", r.Name, r.Off, err, want)
+		}
+	}
+}
+
+// TestStatement checks that the fixed statement is the base seal's: its claim digest is the one in
+// the seal's globals, and the control root / control id equal go/stark's constants.
+func TestStatement(t *testing.T) {
+	c, err := stark.AssignReceipt(baseSeal(t), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lo, hi, err := SplitDigest(ClaimDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ClaimDigestLow.(*big.Int).Cmp(lo) != 0 || c.ClaimDigestHigh.(*big.Int).Cmp(hi) != 0 {
+		t.Fatalf("ClaimDigest %s is not the base seal's claim digest", ClaimDigest)
+	}
+	crLo, crHi, _ := SplitDigest(ControlRoot)
+	wantLo, wantHi := stark.ControlRootSplit()
+	if crLo.Cmp(wantLo) != 0 || crHi.Cmp(wantHi) != 0 {
+		t.Fatalf("ControlRoot %s differs from go/stark's control root", ControlRoot)
+	}
+	b := make([]byte, 32)
+	if _, err := fmt.Sscanf(ControlID, "%x", &b); err != nil {
+		t.Fatal(err)
+	}
+	for i, j := 0, 31; i < j; i, j = i+1, j-1 { // digest_to_fr: little-endian bytes
+		b[i], b[j] = b[j], b[i]
+	}
+	if new(big.Int).SetBytes(b).Cmp(stark.ControlIDFr()) != 0 {
+		t.Fatalf("ControlID %s differs from go/stark's control id", ControlID)
+	}
+}
+
+func TestGenerateIsDeterministic(t *testing.T) {
+	base := baseSeal(t)
+	a, err := Generate(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Generate(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a) != len(b) {
+		t.Fatalf("%d vs %d cases", len(a), len(b))
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || sha256.Sum256(sealBytes(a[i].Seal)) != sha256.Sum256(sealBytes(b[i].Seal)) {
+			t.Fatalf("case %d differs between runs (%s / %s)", i, a[i].ID, b[i].ID)
+		}
+	}
+	if a[0].ID != "positive/base" || !a[0].Expect.Accept {
+		t.Fatal("the first case must be the unchanged base seal, expected to accept")
+	}
+	t.Logf("%d cases", len(a))
+}
+
+// TestAssignStagePredictions checks the cheap half of every prediction without solving: cases
+// predicted to be rejected at assign must fail stark.AssignReceipt, all others must pass it, and
+// every mutated seal must actually differ from the base.
+func TestAssignStagePredictions(t *testing.T) {
+	base := baseSeal(t)
+	cases, err := Generate(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseSum := sha256.Sum256(sealBytes(base))
+	for _, c := range cases {
+		_, err := stark.AssignReceipt(c.Seal, nQueries)
+		if (err != nil) != (c.Expect.Stage == StageAssign) {
+			t.Errorf("%s: AssignReceipt error %v, predicted stage %q", c.ID, err, c.Expect.Stage)
+		}
+		if c.ID != "positive/base" && sha256.Sum256(sealBytes(c.Seal)) == baseSum {
+			t.Errorf("%s: seal identical to the base", c.ID)
+		}
+	}
+}
+
+func TestDiff(t *testing.T) {
+	m := &Manifest{Cases: []ManifestCase{
+		{Case: Case{ID: "a", Surface: "s", Expect: acceptBoth}, SHA256: "h1"},
+		{Case: Case{ID: "b", Surface: "s", Expect: rejectSolve}, SHA256: "h2"},
+	}}
+	ok := func() (*VerdictFile, *VerdictFile) {
+		c := &VerdictFile{Verdicts: []Verdict{{ID: "a", SHA256: "h1", Accept: true}, {ID: "b", SHA256: "h2", Stage: StageSolve}}}
+		r := &VerdictFile{Verdicts: []Verdict{{ID: "a", SHA256: "h1", Accept: true}, {ID: "b", SHA256: "h2", Stage: "verify"}}}
+		return c, r
+	}
+	for _, tc := range []struct {
+		name  string
+		edit  func(c, r *VerdictFile)
+		fails int
+	}{
+		{"agreement", func(c, r *VerdictFile) {}, 0},
+		{"circuit accepts what RISC0 rejects", func(c, r *VerdictFile) { c.Verdicts[1].Accept = true }, 1},
+		{"RISC0 accepts what the circuit rejects", func(c, r *VerdictFile) { r.Verdicts[0].Accept = false; c.Verdicts[0].Accept = false }, 1},
+		{"different bytes", func(c, r *VerdictFile) { r.Verdicts[1].SHA256 = "x" }, 1},
+		{"wrong stage", func(c, r *VerdictFile) { c.Verdicts[1].Stage = StageAssign }, 1},
+		{"missing verdict", func(c, r *VerdictFile) { r.Verdicts = r.Verdicts[:1] }, 1},
+	} {
+		c, r := ok()
+		tc.edit(c, r)
+		if got := Diff(m, c, r).Failures; got != tc.fails {
+			t.Errorf("%s: %d failures, want %d", tc.name, got, tc.fails)
+		}
+	}
+	c, _ := ok()
+	if got := Diff(m, c, nil).Failures; got != 0 {
+		t.Errorf("predicted-only: %d failures", got)
+	}
+}
+
+// TestCircuitOracle solves the real R1CS for the base seal and one mutated seal. Slow (compile
+// plus two solves); set DIFFHARNESS_SOLVE=1. The full corpus runs with `make diff`.
+func TestCircuitOracle(t *testing.T) {
+	if os.Getenv("DIFFHARNESS_SOLVE") == "" {
+		t.Skip("set DIFFHARNESS_SOLVE=1 (compiles and solves the production circuit)")
+	}
+	base := baseSeal(t)
+	o, err := NewCircuitOracle(ClaimDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := o.Decide(base); !v.Accept {
+		t.Fatalf("base seal rejected: %s %s", v.Stage, v.Reason)
+	}
+	s, err := bump(base, QueryStart())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := o.Decide(s); v.Accept || v.Stage != StageSolve {
+		t.Fatalf("mutated seal: %+v", v)
+	}
+}

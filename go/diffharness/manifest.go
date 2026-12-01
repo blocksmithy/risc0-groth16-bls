@@ -1,0 +1,159 @@
+package diffharness
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// The statement both oracles judge every seal against: the risc0 v3.1.0 control root, the BLS
+// identity control id, and the claim digest of the receipt the committed seal proves (the
+// "FIXTURE KAT" of the fork's dump_identity_bls_fixture run that wrote seal.bin; also pinned in
+// go/stark/claim_test.go). The circuit oracle takes the control root and control id from go/stark
+// (claim.go) and the Rust oracle from the fork's control_id.rs; ControlRoot and ControlID here are
+// informative and are compared with both.
+const (
+	ClaimDigest = "c6fa1f400c3a610f31cefbad06493e283ff6c1b50fc6fb9d526be2bc70e94e7f"
+	ControlRoot = "e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d"
+	ControlID   = "acb4279b0e36f4c80040b8f019ebf13b751b6afeede44e5d320dbd3811e8070d"
+)
+
+// ManifestVersion changes whenever the manifest or verdict format changes.
+const ManifestVersion = 1
+
+// Manifest describes a generated corpus directory: <dir>/manifest.json + <dir>/seals/<file>.
+type Manifest struct {
+	Version     int            `json:"version"`
+	BaseSHA256  string         `json:"base_sha256"`
+	ClaimDigest string         `json:"claim_digest"`
+	ControlRoot string         `json:"control_root"`
+	ControlID   string         `json:"control_id"`
+	Cases       []ManifestCase `json:"cases"`
+}
+
+// ManifestCase is a Case with the file its seal was written to and that file's SHA-256.
+type ManifestCase struct {
+	Case
+	File   string `json:"file"`
+	SHA256 string `json:"sha256"`
+}
+
+// Verdict is one oracle's decision on one case. SHA256 is the hash of the bytes the oracle read,
+// so the differ can check that both oracles judged the same input.
+type Verdict struct {
+	ID     string `json:"id"`
+	SHA256 string `json:"sha256"`
+	Accept bool   `json:"accept"`
+	Stage  string `json:"stage,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// VerdictFile is an oracle's output for a whole corpus.
+type VerdictFile struct {
+	Version    int               `json:"version"`
+	Oracle     string            `json:"oracle"`
+	Provenance map[string]string `json:"provenance,omitempty"`
+	Verdicts   []Verdict         `json:"verdicts"`
+}
+
+func sealBytes(s []uint32) []byte {
+	b := make([]byte, 4*len(s))
+	for i, w := range s {
+		binary.LittleEndian.PutUint32(b[4*i:], w)
+	}
+	return b
+}
+
+// ReadSealFile reads a seal file (little-endian u32 words, the format of seal.bin) and returns its
+// words and the SHA-256 of the bytes read. A length that is not a multiple of 4 is an error.
+func ReadSealFile(path string) ([]uint32, string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, "", err
+	}
+	sum := sha256.Sum256(b)
+	if len(b)%4 != 0 {
+		return nil, hex.EncodeToString(sum[:]), fmt.Errorf("seal file is %d bytes, not a multiple of 4", len(b))
+	}
+	w := make([]uint32, len(b)/4)
+	for i := range w {
+		w[i] = binary.LittleEndian.Uint32(b[4*i:])
+	}
+	return w, hex.EncodeToString(sum[:]), nil
+}
+
+// WriteCorpus generates the corpus from base and writes it to dir (which must not already contain a
+// manifest).
+func WriteCorpus(dir string, base []uint32) (*Manifest, error) {
+	if _, err := os.Stat(filepath.Join(dir, "manifest.json")); err == nil {
+		return nil, fmt.Errorf("%s already holds a corpus", dir)
+	}
+	cases, err := Generate(base)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "seals"), 0o755); err != nil {
+		return nil, err
+	}
+	baseSum := sha256.Sum256(sealBytes(base))
+	m := &Manifest{Version: ManifestVersion, BaseSHA256: hex.EncodeToString(baseSum[:]),
+		ClaimDigest: ClaimDigest, ControlRoot: ControlRoot, ControlID: ControlID}
+	for _, c := range cases {
+		b := sealBytes(c.Seal)
+		sum := sha256.Sum256(b)
+		file := filepath.Join("seals", strings.ReplaceAll(c.ID, "/", "__")+".bin")
+		if err := os.WriteFile(filepath.Join(dir, file), b, 0o644); err != nil {
+			return nil, err
+		}
+		m.Cases = append(m.Cases, ManifestCase{Case: c, File: file, SHA256: hex.EncodeToString(sum[:])})
+	}
+	return m, writeJSON(filepath.Join(dir, "manifest.json"), m)
+}
+
+// ReadManifest reads <dir>/manifest.json.
+func ReadManifest(dir string) (*Manifest, error) {
+	var m Manifest
+	if err := readJSON(filepath.Join(dir, "manifest.json"), &m); err != nil {
+		return nil, err
+	}
+	if m.Version != ManifestVersion {
+		return nil, fmt.Errorf("manifest version %d, expected %d", m.Version, ManifestVersion)
+	}
+	return &m, nil
+}
+
+// ReadVerdicts reads an oracle's verdict file.
+func ReadVerdicts(path string) (*VerdictFile, error) {
+	var v VerdictFile
+	if err := readJSON(path, &v); err != nil {
+		return nil, err
+	}
+	if v.Version != ManifestVersion {
+		return nil, fmt.Errorf("%s: verdict version %d, expected %d", path, v.Version, ManifestVersion)
+	}
+	return &v, nil
+}
+
+// WriteVerdicts writes an oracle's verdict file.
+func WriteVerdicts(path string, v *VerdictFile) error { return writeJSON(path, v) }
+
+func writeJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o644)
+}
+
+func readJSON(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
+}
