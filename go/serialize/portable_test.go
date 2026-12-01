@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math/big"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/consensys/gnark-crypto/ecc"
@@ -289,31 +287,6 @@ func decodePublic(t *testing.T, data []byte) (nInner, nLimbs uint32, scalars []*
 		scalars = append(scalars, new(big.Int).SetBytes(s[:]))
 	}
 	return
-}
-
-// TestWriteLegacyCopy checks the one-release transition: every portable file gets a byte-identical
-// copy under its former *.cardano.bin name, and an unknown name is refused.
-func TestWriteLegacyCopy(t *testing.T) {
-	dir := t.TempDir()
-	for name, legacy := range LegacyNames {
-		want := []byte("contents of " + name)
-		if err := os.WriteFile(filepath.Join(dir, name), want, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := WriteLegacyCopy(dir, name); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		got, err := os.ReadFile(filepath.Join(dir, legacy))
-		if err != nil || !bytes.Equal(got, want) {
-			t.Fatalf("%s -> %s: %q, %v", name, legacy, got, err)
-		}
-	}
-	if len(LegacyNames) != 3 {
-		t.Fatalf("%d legacy names, expected 3", len(LegacyNames))
-	}
-	if err := WriteLegacyCopy(dir, "proof.bin"); err == nil {
-		t.Fatal("legacy copy of a non-portable file accepted")
-	}
 }
 
 var errMismatch = errPair("commitment compressed/uncompressed encode different points")

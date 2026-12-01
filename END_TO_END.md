@@ -113,8 +113,7 @@ The receipt's seal is the portable-v2 proof; the same bytes verify two other way
 
 - **On-chain (Cardano).** A Plutus/Aiken script checks the proof with the BLS12-381 pairing builtins.
   The proof, public inputs, and verifying key are the `proof.portable.bin` / `public.portable.bin` /
-  `vk.portable.bin` byte layout described in [PUBLIC_INPUTS.md](PUBLIC_INPUTS.md) (until 2026-12
-  called `*.cardano.bin`; one release writes both names).
+  `vk.portable.bin` byte layout described in [PUBLIC_INPUTS.md](PUBLIC_INPUTS.md).
 - **Native Rust, standalone.** Run the `groth16bls` prover directly on an `identity_bls` seal to emit
   those three files, then check them with this repo's verifier:
 

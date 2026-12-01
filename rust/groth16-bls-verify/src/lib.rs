@@ -10,9 +10,9 @@
 //! 4. kSum = K[0] + Σ publicExt[i]·K[i+1] + C   (publicExt = public ‖ [h_0]);
 //! 5. main pairing:  e(A,B) · e(C, −δ) · e(kSum, −γ) == e(α, β).
 //!
-//! Inputs are the portable-v2 byte format (`*.portable.bin`, formerly `*.cardano.bin`; points in the
-//! Zcash/IETF compressed encoding, which the zkcrypto `bls12_381` crate decodes natively). An
-//! on-chain verifier checks the same equation.
+//! Inputs are the portable-v2 byte format (`*.portable.bin`; points in the Zcash/IETF compressed
+//! encoding, which the zkcrypto `bls12_381` crate decodes natively). An on-chain verifier checks the
+//! same equation.
 
 use bls12_381::{
     multi_miller_loop, pairing, G1Affine, G1Projective, G2Affine, G2Prepared, Gt, Scalar,
@@ -363,10 +363,4 @@ pub fn verify_portable(vk_bytes: &[u8], proof_bytes: &[u8], public_bytes: &[u8])
     let proof = parse_proof(proof_bytes)?;
     let public = parse_public(public_bytes)?;
     verify(&vk, &proof, &public)
-}
-
-/// Former name of [`verify_portable`] (until 2026-12), kept for one release.
-#[deprecated(note = "renamed to verify_portable; this alias is removed in the next release")]
-pub fn verify_cardano(vk_bytes: &[u8], proof_bytes: &[u8], public_bytes: &[u8]) -> Result<(), Error> {
-    verify_portable(vk_bytes, proof_bytes, public_bytes)
 }

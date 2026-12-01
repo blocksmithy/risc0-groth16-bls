@@ -52,7 +52,7 @@ extension are used for the FRI/DEEP arithmetic only.
 | `go/field/babybear/` | Emulated BabyBear and its degree-4 extension, used for FRI/DEEP arithmetic. |
 | `go/cmd/groth16bls/` | The gnark prover backend (`setup`, `prove`, `verify`, `emit-ccs`, `circuit-id`). |
 | `go/keys/` | Committed verifying keys + the key manifest; proving keys are fetched from the release. |
-| `go/serialize/` | Portable wire-format serialization (`*.portable.bin`, formerly `*.cardano.bin`) of proof / public input / verifying key. |
+| `go/serialize/` | Portable wire-format serialization (`*.portable.bin`) of proof / public input / verifying key. |
 | `rust/groth16-bls-verify/` | Standalone `no_std` native BLS12-381 Groth16 verifier for the portable-format proof. |
 | `prototype/poseidon_bls/` | Provenance for the Poseidon constants: generator scripts and reference vectors. |
 | `testdata/` | The real `identity_bls` seal and claim used as the cross-language known-answer corpus. |

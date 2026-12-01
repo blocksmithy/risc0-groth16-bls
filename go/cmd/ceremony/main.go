@@ -275,9 +275,6 @@ func phase2Finalize(args []string) {
 	if _, err := serialize.WritePortableVK(filepath.Join(*keys, serialize.VKFile), cvk); err != nil {
 		die("write %s: %v", serialize.VKFile, err)
 	}
-	if err := serialize.WriteLegacyCopy(*keys, serialize.VKFile); err != nil { // one release only
-		die("write legacy copy of %s: %v", serialize.VKFile, err)
-	}
 	// NO INSECURE_DEV marker: these are ceremony keys.
 
 	// The fingerprint groth16bls' production gate checks: sha256(canonical portable encoding of vk).

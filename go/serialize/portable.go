@@ -2,11 +2,8 @@
 // gnark-independent encoding for verifiers outside gnark (rust/groth16-bls-verify, on-chain
 // verifiers). It is the minimal v2 layout also used for BN254-wrap proofs (there with 4 limbs per
 // public scalar), so both verify under one verifier. Compressed G1/G2 points use gnark-crypto's
-// `.Bytes()`, the IETF/Zcash compressed encoding (the one, for example, Cardano's
-// bls12_381_*_uncompress builtins read); the container around them is this package's own layout.
-//
-// The files were called *.cardano.bin until 2026-12; for one release the writers also produce the
-// old names (WriteLegacyCopy), with identical bytes.
+// `.Bytes()`, the IETF/Zcash compressed encoding; the container around them is this package's own
+// layout.
 //
 // v2 carries the Pedersen commitment fields gnark's full verification equation needs:
 //
@@ -25,7 +22,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 
 	curve "github.com/consensys/gnark-crypto/ecc/bls12-381"
 	groth16bls "github.com/consensys/gnark/backend/groth16/bls12-381"
@@ -42,31 +38,6 @@ const (
 	ProofFile  = "proof.portable.bin"
 	PublicFile = "public.portable.bin"
 )
-
-// LegacyNames maps each portable file name to its former name (until 2026-12). For one release the
-// writers also produce the former names, so consumers can switch without a fallback; remove then.
-var LegacyNames = map[string]string{
-	VKFile:     "vk.cardano.bin",
-	ProofFile:  "proof.cardano.bin",
-	PublicFile: "public.cardano.bin",
-}
-
-// WriteLegacyCopy copies dir/name (a portable file) to its former name in dir.
-func WriteLegacyCopy(dir, name string) error {
-	legacy, ok := LegacyNames[name]
-	if !ok {
-		return fmt.Errorf("no legacy name for %q", name)
-	}
-	b, err := os.ReadFile(filepath.Join(dir, name))
-	if err != nil {
-		return err
-	}
-	_, err = writeFile(filepath.Join(dir, legacy), func(w io.Writer) error {
-		_, err := w.Write(b)
-		return err
-	})
-	return err
-}
 
 // EncodePortableVK writes the v2 VK layout:
 //

@@ -41,16 +41,6 @@ fn rejects_tampered_proof() {
     }
 }
 
-/// The former name stays usable for one release (mithril-r0 calls it), with the same result.
-#[test]
-#[allow(deprecated)]
-fn deprecated_verify_cardano_alias_still_verifies() {
-    groth16_bls_verify::verify_cardano(VK, PROOF, PUBLIC).expect("alias must verify the real proof");
-    let mut bad = PROOF.to_vec();
-    bad[80] ^= 0x01;
-    assert!(groth16_bls_verify::verify_cardano(VK, &bad, PUBLIC).is_err());
-}
-
 #[test]
 fn rejects_wrong_public() {
     let vk = parse_vk(VK).unwrap();

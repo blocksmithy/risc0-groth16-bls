@@ -151,9 +151,6 @@ func cmdSetup(args []string) {
 	if _, err := serialize.WritePortableVK(filepath.Join(dir, serialize.VKFile), vk.(*groth16bls.VerifyingKey)); err != nil {
 		die("write %s: %v", serialize.VKFile, err)
 	}
-	if err := serialize.WriteLegacyCopy(dir, serialize.VKFile); err != nil { // one release only
-		die("write legacy copy of %s: %v", serialize.VKFile, err)
-	}
 	if err := os.WriteFile(filepath.Join(dir, devMarker), []byte("insecure dev keys; do not use for production proofs\n"), 0o644); err != nil {
 		die("write dev marker: %v", err)
 	}
@@ -295,12 +292,6 @@ func cmdProve(args []string) {
 	// The VK too, so the out dir is self-contained for an outside verifier.
 	if _, err := serialize.WritePortableVK(filepath.Join(*out, serialize.VKFile), vk.(*groth16bls.VerifyingKey)); err != nil {
 		die("write %s: %v", serialize.VKFile, err)
-	}
-	// For one release, also under the former *.cardano.bin names (identical bytes).
-	for _, f := range []string{serialize.ProofFile, serialize.PublicFile, serialize.VKFile} {
-		if err := serialize.WriteLegacyCopy(*out, f); err != nil {
-			die("write legacy copy of %s: %v", f, err)
-		}
 	}
 	fmt.Printf("wrote proof.bin/public.bin (gnark) + %s/%s/%s (portable v2) to %s "+
 		"(5 public inputs, risc0 schema, nC=1)\n", serialize.ProofFile, serialize.PublicFile, serialize.VKFile, *out)

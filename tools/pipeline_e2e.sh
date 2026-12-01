@@ -40,12 +40,6 @@ step "groth16bls prove --dev  (prove the real identity_bls seal -> portable-v2 a
 "$TMP/groth16bls" prove --dev --keys "$TMP" --seal "$SEAL" --out "$TMP"
 ls -l "$TMP"/{vk,proof,public}.portable.bin
 
-# Transition release: the former *.cardano.bin names must be byte-identical copies.
-for f in vk proof public; do
-    cmp "$TMP/$f.portable.bin" "$TMP/$f.cardano.bin" || { echo "FAIL: $f.cardano.bin differs from $f.portable.bin"; exit 1; }
-done
-echo "ok: legacy *.cardano.bin copies are byte-identical"
-
 step "native Rust verify  (independent verifier must ACCEPT the fresh proof)"
 "$VERIFY" "$TMP/vk.portable.bin" "$TMP/proof.portable.bin" "$TMP/public.portable.bin"
 
