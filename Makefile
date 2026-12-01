@@ -4,7 +4,7 @@
 GO      := GOTOOLCHAIN=auto go
 GODIR   := go
 
-.PHONY: build lint test test-negative kat kat-regen deep-tables diff diff-risc0 verify-constants constraints-report prove-e2e groth16bls groth16bls-gpu install-groth16bls all
+.PHONY: build lint test test-negative kat kat-regen deep-tables diff diff-risc0 diff-mutants verify-constants constraints-report prove-e2e groth16bls groth16bls-gpu install-groth16bls all
 
 # Install prefix for the groth16bls prover binary (RISC0's shrink_wrap_bls finds it on $PATH).
 PREFIX  ?= $(HOME)/.local/bin
@@ -96,6 +96,10 @@ diff-risc0: ## RISC0 oracle over $(DIFF_DIR)/corpus (builds rust/risc0-seal-orac
 	cargo build --release --locked --manifest-path rust/risc0-seal-oracle/Cargo.toml
 	RISC0_CLONE_HEAD=$$(git -C $(RISC0_CLONE) rev-parse HEAD) \
 		rust/risc0-seal-oracle/target/release/risc0-seal-oracle $(DIFF_DIR)/corpus $(DIFF_DIR)/risc0.json
+
+diff-mutants: ## mutation testing of the differential: each circuit mutant must have its expected outcome (~4 min each; after `make diff`)
+	@[ -f $(DIFF_DIR)/risc0.json ] || (echo "no $(DIFF_DIR)/risc0.json: run make diff with the fork clone first" && exit 1)
+	cd $(GODIR) && $(GO) run ./cmd/diffmutants -corpus $(abspath $(DIFF_DIR))/corpus -risc0 $(abspath $(DIFF_DIR))/risc0.json
 
 prove-e2e: ## full compile -> setup -> prove -> verify the real seal Groth16 proof (release gate)
 	cd $(GODIR) && $(GO) run ./cmd/provee2e   # NQ=50 (full); setup is the INSECURE dev setup - production uses the ceremony

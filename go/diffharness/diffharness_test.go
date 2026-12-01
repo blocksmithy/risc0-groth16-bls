@@ -143,6 +143,28 @@ func TestAssignStagePredictions(t *testing.T) {
 	}
 }
 
+// TestMutantsApply checks that every mutant's snippet still occurs exactly once in the source, so a
+// code change cannot silently turn a mutant into a no-op.
+func TestMutantsApply(t *testing.T) {
+	seen := map[string]bool{}
+	for _, m := range Mutants {
+		if seen[m.Name] {
+			t.Errorf("duplicate mutant %s", m.Name)
+		}
+		seen[m.Name] = true
+		b, err := os.ReadFile(filepath.Join("..", m.File))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(b), m.Old); n != 1 {
+			t.Errorf("%s: snippet occurs %d times in %s", m.Name, n, m.File)
+		}
+		if m.Why == "" {
+			t.Errorf("%s: no Why", m.Name)
+		}
+	}
+}
+
 func TestDiff(t *testing.T) {
 	m := &Manifest{Cases: []ManifestCase{
 		{Case: Case{ID: "a", Surface: "s", Expect: acceptBoth}, SHA256: "h1"},
