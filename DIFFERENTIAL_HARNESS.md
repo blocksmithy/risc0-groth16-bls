@@ -1,7 +1,8 @@
 # Differential verification harness
 
-Status: **v1 implemented** (Phases 0-2) on risc0 v3.1.0 / gnark v0.16.5, with wrong-statement cases
-and mutation testing. Open: more valid seals (Phase 3) and a crafted-proof corpus (Phase 4).
+Status: **v1 implemented** (Phases 0-2) on risc0 v3.1.0 / gnark v0.16.5, with wrong-statement cases,
+mutation testing and five extra valid seals (Phase 3, first step). Open: seals from other guest
+programs (Phase 3) and a crafted-proof corpus (Phase 4).
 
 The harness is the full **accept/reject differential** between the in-circuit verifier and the
 authoritative RISC0 Rust verifier. ENGINEERING.md §1 sets the correctness target: the circuit must
@@ -68,7 +69,12 @@ the two oracles read different bytes (each reports the SHA-256 of the file it re
 RISC0 disagree, or if a verdict differs from the corpus prediction (a wrong prediction is fixed in the
 corpus, not ignored).
 
-## Corpus (115 cases)
+## Corpus (225 cases)
+
+The committed seal (`testdata/identity_bls/seal.bin`) gets the full family below (115 cases). Each of
+the five extra valid seals (`testdata/identity_bls/extra/`, Phase 3) gets a lighter set of 22: the seal
+under its own claim (accept), its claim with one bit flipped, 16 seeded random value changes and 4
+seeded encoding twins.
 
 | Family | Cases | Mutation | Expected (both oracles) |
 |---|---:|---|---|
@@ -89,9 +95,9 @@ seal parser. These are the cases where the oracles diverged before 2026-11-30 (D
 
 ## Results (2026-12-01, risc0 fork `0ad5251a8573b7620f74ae0fe6fe292b91d12eac`, circuit 5,898,962 R1CS)
 
-- **115 cases, 0 failing.** RISC0 accepts exactly the base seal, as does the circuit; all 114
-  other cases are rejected by both, every one at the predicted circuit stage (32 assign, 81 solve,
-  1 statement).
+- **225 cases, 0 failing.** RISC0 and the circuit accept exactly the six valid seals (the committed
+  one and the five extra ones); all 219 other cases are rejected by both, every one at the predicted
+  circuit stage. (The committed seal's family alone: 115 cases, 32 assign, 81 solve, 1 statement.)
 - RISC0's reasons match the mutation: encoding twins and length cases "invalid receipt format", value
   changes "verification indicates proof is invalid", code-group top changes "control_id mismatch".
   For the control id + r statement, RISC0 panics computing the control-group root (poseidon_bls
@@ -107,15 +113,16 @@ How strong is the corpus? Each mutant (`go/diffharness/mutants.go`) removes one 
 of the module; `cmd/diffmutants` builds the circuit oracle from that copy, reruns it on the corpus
 and diffs against the RISC0 verdicts (a circuit mutant cannot change those). A mutant is *killed* if
 the differential fails. Every mutant records its expected outcome and the run fails if any outcome
-changes, so the mutation score is pinned too. Measured 2026-12-01 on the 115-case corpus:
+changes, so the mutation score is pinned too. Measured 2026-12-01 on the 115-case corpus and again on
+the 225-case corpus, same outcomes (kill counts below are for 225):
 
 | Check removed | Outcome | Killed by / why it survives |
 |---|---|---|
 | claim: control-root binding | killed | 2 statement cases |
-| claim: claim-digest binding | killed | 4 statement cases |
+| claim: claim-digest binding | killed | 9 statement cases |
 | claim: code root = control id | killed | 2 statement cases |
-| Merkle: root compare | killed | 26 path cases (siblings feed no other check) |
-| transcript: check-root commit | killed | the valid seal (challenges diverge from RISC0's) |
+| Merkle: root compare | killed | 78 path and random cases (siblings feed no other check) |
+| transcript: check-root commit | killed | all 6 valid seals (challenges diverge from RISC0's) |
 | driver: po2 pin | survives | masked: the seal parser rejects po2 != 18 first |
 | BabyBear: canonicality predicate | survives | masked: the seal parser rejects encoding twins first (the in-circuit check is defence in depth) |
 | claim: 16-bit half checks | survives | needs an otherwise valid seal with a half >= 2^16 (crafted proof) |
@@ -155,8 +162,9 @@ absent from RISC0's `fri_verify`; `hashfn` is receipt metadata, not part of the 
 
 ## Limits
 
-- **One base seal, one guest program.** The accept side is exercised by a single valid seal; every
-  other case is a near-miss of it. Phase 3 below broadens this.
+- **Six valid seals, one guest program.** The accept side is six independently randomized proofs of
+  the same test guest (two distinct claims); every other case is a near-miss of one of them. Other
+  guest programs are still open (Phase 3).
 - **Honest-hint solving.** The circuit oracle asks whether the honest prover finds a satisfying
   witness. Whether a dishonest prover could satisfy the R1CS for a seal RISC0 rejects (free or
   forgeable hints) is the subject of the R1CS under-constraint audit (SOUNDNESS.md §11), not of this
@@ -166,13 +174,26 @@ absent from RISC0's `fri_verify`; `hashfn` is receipt metadata, not part of the 
 - **Near-misses only.** Seal mutations cannot reach the algebraic checks (see mutation testing);
   that needs a crafted-proof corpus.
 
-## Phase 3 (open): accept-set breadth
+## Phase 3: accept-set breadth
 
-Prove more guest programs (different journals and claims) through the fork's public `identity_bls`
-entrypoint, add their seals as further positives (each with its own claim digest in the statement),
-and generate the same near-misses from each. Every proving run also randomizes the seal (query
-positions, values), so even re-proving one guest widens the accept side; this is what would catch a
-completeness bug (the circuit rejecting a valid seal that hits an edge value).
+More valid seals catch completeness bugs: the circuit rejecting a valid seal whose values hit an edge
+case. Every proving run randomizes the seal (inner lift/join proofs, trace, query positions,
+openings), so even re-proving one guest widens the accept side.
+
+**Done (2026-12-01):** five extra seals, `testdata/identity_bls/extra/seal_{1..5}.bin` with
+`extra.json` (file, SHA-256, claim digest), made by `tools/gen_extra_seals.sh 5 OUTDIR`. The script
+runs the fork tag's own `dump_identity_bls_fixture` test (which verifies each receipt with RISC0
+before writing it) on a copy of the fork clone at the pinned tag, with its own cargo target dir, so it
+never builds in the fork clone. Cost: a one-time build of about 33 minutes, then about 3 minutes per
+seal. The five seals share the claim digest
+`07d21c912785bbc12e8ff01d84fe376883884e8009cd5a3a8ee073337aa8e353`, which differs from the committed
+seal's `c6fa1f400c3a610f31cefbad06493e283ff6c1b50fc6fb9d526be2bc70e94e7f` although the guest test is
+the same; the cause is not verified (a candidate: the guest is rebuilt in the copy, and its image id
+is part of the claim). Each seal is judged against its own claim, which `TestExtraSeals` checks
+against the seal's globals. `make diff` uses the extra seals whenever `extra.json` is present.
+
+**Open:** seals from other guest programs (different journals and exit codes). That needs prover
+code beyond the fork's existing test: a generator using the fork's public `identity_bls` entrypoint.
 
 ## Phase 4 (open): crafted proofs
 
