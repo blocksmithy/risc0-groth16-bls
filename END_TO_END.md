@@ -7,8 +7,8 @@
 
 This walks a real RISC Zero guest - the stock `hello-world` example - from execution all the way to a
 BLS12-381 Groth16 proof that verifies, in a single prover call. The proof is in the portable wire
-format, so the same bytes verify on-chain (Plutus/Aiken BLS12-381 builtins) and off-chain (this repo's
-native Rust verifier).
+format, so the same bytes verify on-chain (with a chain's BLS12-381 pairing operations) and off-chain
+(this repo's native Rust verifier).
 
 ```
 guest execution            (RISC Zero)
@@ -111,7 +111,7 @@ manual steps between `prove` and a checkable proof.
 
 The receipt's seal is the portable-v2 proof; the same bytes verify two other ways:
 
-- **On-chain (Cardano).** A Plutus/Aiken script checks the proof with the BLS12-381 pairing builtins.
+- **On-chain.** A smart contract checks the proof with the chain's BLS12-381 pairing operations.
   The proof, public inputs, and verifying key are the `proof.portable.bin` / `public.portable.bin` /
   `vk.portable.bin` byte layout described in [PUBLIC_INPUTS.md](PUBLIC_INPUTS.md).
 - **Native Rust, standalone.** Run the `groth16bls` prover directly on an `identity_bls` seal to emit

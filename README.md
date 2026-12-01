@@ -1,8 +1,8 @@
 # risc0-groth16-bls
 
 A gnark (Go) circuit that verifies a RISC Zero succinct STARK receipt inside a Groth16 proof over
-**BLS12-381**, so a RISC Zero proof can be settled on-chain on Cardano (native BLS12-381 builtins) with
-a single small pairing check, without touching BN254.
+**BLS12-381**, so a RISC Zero proof can be settled on any chain with native BLS12-381 pairing
+operations, with a single small pairing check, without touching BN254.
 
 > **Not audited.** This is a faithful in-circuit reimplementation of RISC Zero's STARK verifier
 > (`risc0_zkp::verify`), pinned to and differentially checked against the upstream source - but it has
@@ -10,9 +10,9 @@ a single small pairing check, without touching BN254.
 
 ## Why BLS12-381
 
-RISC Zero's stock `stark2snark` path wraps proofs into a BN254 Groth16 proof. Cardano's on-chain
-pairing builtins are BLS12-381, not BN254, and BN254 offers only about 100-bit security against the
-TNFS family. This project replaces the final wrap so the on-chain verifier is a standard BLS12-381
+RISC Zero's stock `stark2snark` path wraps proofs into a BN254 Groth16 proof. A chain whose on-chain
+pairing operations are BLS12-381 but not BN254 cannot check that proof natively, and BN254 offers only
+about 100-bit security against the TNFS family. This project replaces the final wrap so the on-chain verifier is a standard BLS12-381
 Groth16 check.
 
 The approach mirrors RISC Zero's own design: re-prove the recursion STARK with a hash native to the
@@ -37,7 +37,7 @@ RISC Zero host:  prove -> lift -> join -> succinct receipt (poseidon2 / BabyBear
                      proof / public input / verifying key (portable wire format)
                                             |
                                             v
-                     Cardano (Plutus builtins) or the native Rust verifier
+                     an on-chain BLS12-381 verifier or the native Rust verifier
 ```
 
 Hashing inside the circuit is native BLS-Fr Poseidon. The trace field BabyBear and its degree-4
@@ -63,12 +63,12 @@ extension are used for the FRI/DEEP arithmetic only.
   BLS12-381 constraint system; `groth16bls` proves it. This is what makes a STARK cheap to check
   on-chain.
 - **Native (Rust):** `rust/groth16-bls-verify` verifies the resulting Groth16 proof in the portable wire
-  format - the same check a Plutus script performs, runnable off-chain.
+  format - the same check an on-chain verifier performs, runnable off-chain.
 
 ## Keys
 
 The verifying key is committed (`go/keys/<key-set>/vk.bin`, 976 bytes), so **verification needs nothing
-extra** - the on-chain (Plutus/Aiken) script and the native Rust verifier already have everything.
+extra** - an on-chain verifier and the native Rust verifier already have everything.
 
 For **proving**, `groth16bls` ships with a key manifest and fetches the large proving key on first use:
 
