@@ -1,7 +1,9 @@
-// Package serialize writes the BLS12-381 Groth16 artifacts in the Cardano-minimal v2 byte
-// format - the on-chain encoding shared with BN254-wrap proofs, so STARK-direct proofs verify
-// under the same Cardano Groth16 verifier. Compressed G1/G2 use
-// gnark-crypto's `.Bytes()` (IETF/Zcash, matching Cardano's bls12_381_*_uncompress builtins).
+// Package serialize writes the BLS12-381 Groth16 artifacts in the portable v2 byte format: the
+// gnark-independent encoding for verifiers outside gnark (rust/groth16-bls-verify, on-chain
+// verifiers). It is the minimal v2 layout also used for BN254-wrap proofs (there with 4 limbs per
+// public scalar), so both verify under one verifier. Compressed G1/G2 points use gnark-crypto's
+// `.Bytes()`, the IETF/Zcash compressed encoding; the container around them is this package's own
+// layout.
 //
 // v2 carries the Pedersen commitment fields gnark's full verification equation needs:
 //
@@ -26,17 +28,24 @@ import (
 	"github.com/consensys/gnark/backend/witness"
 )
 
-// NLimbsPerScalarNative is the Cardano public-input limb count for our circuit: the 5 risc0-schema
-// inputs are native BLS12-381 scalars, one limb each (vs 4 for an emulated-BN254 wrap).
+// NLimbsPerScalarNative is the public-input limb count for our circuit: the 5 risc0-schema inputs
+// are native BLS12-381 scalars, one limb each (vs 4 for an emulated-BN254 wrap).
 const NLimbsPerScalarNative = 1
 
-// EncodeCardanoVK writes the v2 VK layout:
+// File names of the portable artifacts.
+const (
+	VKFile     = "vk.portable.bin"
+	ProofFile  = "proof.portable.bin"
+	PublicFile = "public.portable.bin"
+)
+
+// EncodePortableVK writes the v2 VK layout:
 //
 //	[α]_1(48) || [β]_2(96) || [γ]_2(96) || [δ]_2(96)
 //	|| u32 ic_count || ([K_i]_1, 48)×ic_count
 //	|| u32 nC || for j<nC: pedersen_G_2(96) || pedersen_GSigmaNeg_2(96)
 //	                       || u32 len(committed_j) || committed_j (u32 BE, 1-indexed)×len
-func EncodeCardanoVK(w io.Writer, vk *groth16bls.VerifyingKey) error {
+func EncodePortableVK(w io.Writer, vk *groth16bls.VerifyingKey) error {
 	if err := writeG1(w, vk.G1.Alpha); err != nil {
 		return fmt.Errorf("alpha_g1: %w", err)
 	}
@@ -87,7 +96,7 @@ func EncodeCardanoVK(w io.Writer, vk *groth16bls.VerifyingKey) error {
 	return nil
 }
 
-// EncodeCardanoProof writes the v2 proof layout:
+// EncodePortableProof writes the v2 proof layout:
 //
 //	a_g1(48) || b_g2(96) || c_g1(48) || u32 nC
 //	|| for j<nC: commitment_g1_compressed(48) || commitment_g1_uncompressed(96)
@@ -95,7 +104,7 @@ func EncodeCardanoVK(w io.Writer, vk *groth16bls.VerifyingKey) error {
 //
 // The commitment is dual-encoded: the compressed copy feeds pairing arithmetic; the 96-byte
 // uncompressed copy (x_be||y_be) is the EXACT input gnark's HashToField consumes for h_j.
-func EncodeCardanoProof(w io.Writer, p *groth16bls.Proof) error {
+func EncodePortableProof(w io.Writer, p *groth16bls.Proof) error {
 	if err := writeG1(w, p.Ar); err != nil {
 		return fmt.Errorf("a_g1: %w", err)
 	}
@@ -127,11 +136,11 @@ func EncodeCardanoProof(w io.Writer, p *groth16bls.Proof) error {
 	return nil
 }
 
-// EncodeCardanoPublic strips the 12-byte gnark witness header (nbPublic, nbSecret, vector_len) and
-// re-wraps the limb data with the Cardano two-uint32 header:
+// EncodePortablePublic strips the 12-byte gnark witness header (nbPublic, nbSecret, vector_len) and
+// re-wraps the limb data with the two-uint32 header:
 //
 //	u32 n_inner_pub || u32 n_limbs_per_scalar || (n_inner_pub·n_limbs) scalars, each 32 B BE
-func EncodeCardanoPublic(w io.Writer, witnessBin []byte, nInnerPub, nLimbsPerScalar uint32) error {
+func EncodePortablePublic(w io.Writer, witnessBin []byte, nInnerPub, nLimbsPerScalar uint32) error {
 	const gnarkHeader = 12
 	const scalarBytes = 32
 	want := int(nInnerPub) * int(nLimbsPerScalar)
@@ -168,24 +177,24 @@ func writeG2(w io.Writer, p curve.G2Affine) error {
 
 // ---- file wrappers ----
 
-// WriteCardanoVK writes the v2 VK bytes to path and returns the byte count.
-func WriteCardanoVK(path string, vk *groth16bls.VerifyingKey) (int64, error) {
-	return writeFile(path, func(w io.Writer) error { return EncodeCardanoVK(w, vk) })
+// WritePortableVK writes the v2 VK bytes to path and returns the byte count.
+func WritePortableVK(path string, vk *groth16bls.VerifyingKey) (int64, error) {
+	return writeFile(path, func(w io.Writer) error { return EncodePortableVK(w, vk) })
 }
 
-// WriteCardanoProof writes the v2 proof bytes to path and returns the byte count.
-func WriteCardanoProof(path string, p *groth16bls.Proof) (int64, error) {
-	return writeFile(path, func(w io.Writer) error { return EncodeCardanoProof(w, p) })
+// WritePortableProof writes the v2 proof bytes to path and returns the byte count.
+func WritePortableProof(path string, p *groth16bls.Proof) (int64, error) {
+	return writeFile(path, func(w io.Writer) error { return EncodePortableProof(w, p) })
 }
 
-// WriteCardanoPublic writes the v2 public bytes to path from a gnark public witness.
-func WriteCardanoPublic(path string, pub witness.Witness, nInnerPub, nLimbsPerScalar uint32) (int64, error) {
+// WritePortablePublic writes the v2 public bytes to path from a gnark public witness.
+func WritePortablePublic(path string, pub witness.Witness, nInnerPub, nLimbsPerScalar uint32) (int64, error) {
 	bin, err := pub.MarshalBinary()
 	if err != nil {
 		return 0, fmt.Errorf("marshal witness: %w", err)
 	}
 	return writeFile(path, func(w io.Writer) error {
-		return EncodeCardanoPublic(w, bin, nInnerPub, nLimbsPerScalar)
+		return EncodePortablePublic(w, bin, nInnerPub, nLimbsPerScalar)
 	})
 }
 
@@ -202,7 +211,7 @@ func writeFile(path string, enc func(io.Writer) error) (n int64, err error) {
 	if err = enc(f); err != nil {
 		return 0, err
 	}
-	if err = f.Sync(); err != nil { // durable before a reader (RISC0 / on-chain tooling) consumes it
+	if err = f.Sync(); err != nil { // durable before a reader (RISC0 / verifier tooling) consumes it
 		return 0, fmt.Errorf("sync %q: %w", path, err)
 	}
 	st, serr := f.Stat()

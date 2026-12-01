@@ -27,8 +27,8 @@ import (
 //go:embed manifest.json
 var manifestJSON []byte
 
-// The verifying key is embedded so the binary is self-contained. (vk.cardano.bin is committed
-// next to it for the on-chain and native verifiers; the binary re-derives that encoding from vk.bin.)
+// The verifying key is embedded so the binary is self-contained. (vk.portable.bin is committed
+// next to it for verifiers outside gnark; the binary re-derives that encoding from vk.bin.)
 // Add one line per additional key-set.
 //
 //go:embed small-ceremony-2026-06/vk.bin
@@ -48,7 +48,7 @@ type Ceremony struct {
 type KeySet struct {
 	Name                string   `json:"-"`
 	Description         string   `json:"description"`
-	VKGateSHA256        string   `json:"vk_gate_sha256"`        // sha256(vk.cardano.bin) - the prover's pinned gate value
+	VKGateSHA256        string   `json:"vk_gate_sha256"`        // sha256(vk.portable.bin) - the prover's pinned gate value
 	VKFingerprintSHA256 string   `json:"vk_fingerprint_sha256"` // sha256(vk.bin) - the ceremony record fingerprint
 	CCSSHA256           string   `json:"ccs_sha256"`
 	PKSHA256            string   `json:"pk_sha256"`

@@ -8,15 +8,15 @@
 //! 714955459003ba3ecdfad4b11136b78f1ff66ba9402501eec64c0fec5689f9e9). A fixed known-answer triple
 //! only; the same files replace `risc0/groth16/testdata/bls/` in the BLS fork.
 
-use groth16_bls_verify::{parse_proof, parse_public, parse_vk, verify, verify_cardano, Error};
+use groth16_bls_verify::{parse_proof, parse_public, parse_vk, verify, verify_portable, Error};
 
-const VK: &[u8] = include_bytes!("../testdata/vk.cardano.bin");
-const PROOF: &[u8] = include_bytes!("../testdata/proof.cardano.bin");
-const PUBLIC: &[u8] = include_bytes!("../testdata/public.cardano.bin");
+const VK: &[u8] = include_bytes!("../testdata/vk.portable.bin");
+const PROOF: &[u8] = include_bytes!("../testdata/proof.portable.bin");
+const PUBLIC: &[u8] = include_bytes!("../testdata/public.portable.bin");
 
 #[test]
 fn accepts_real_proof() {
-    verify_cardano(VK, PROOF, PUBLIC).expect("real gnark proof must verify");
+    verify_portable(VK, PROOF, PUBLIC).expect("real gnark proof must verify");
 }
 
 #[test]
@@ -35,7 +35,7 @@ fn structure_is_as_pinned() {
 fn rejects_tampered_proof() {
     let mut bad = PROOF.to_vec();
     bad[80] ^= 0x01; // inside b_g2
-    match verify_cardano(VK, &bad, PUBLIC) {
+    match verify_portable(VK, &bad, PUBLIC) {
         Err(Error::BadPoint(_)) | Err(Error::PairingCheckFailed) | Err(Error::CommitmentMismatch) => {}
         other => panic!("tampered proof must be rejected, got {other:?}"),
     }

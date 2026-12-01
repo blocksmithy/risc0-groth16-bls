@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Full Groth16Bls pipeline e2e: the REAL identity_bls seal -> groth16bls (dev) setup + prove ->
-# Cardano-v2 artifacts -> INDEPENDENT native Rust verifier accepts -> tampered proof is rejected.
+# portable-v2 artifacts -> INDEPENDENT native Rust verifier accepts -> tampered proof is rejected.
 #
 # This is the cross-language release gate: it ties the frozen circuit (stark.ReceiptTemplate(50)),
-# the Go prover, the Cardano-v2 serialization, and the native Rust verifier (the on-chain analogue)
+# the Go prover, the portable-v2 serialization, and the native Rust verifier (the on-chain analogue)
 # into one chain on a real RISC0 receipt. Unlike cmd/provee2e (which stops at gnark's own Go verify),
 # the proof here is checked by a SEPARATE verifier - the meaningful test.
 #
@@ -30,21 +30,21 @@ step() { printf '\n\033[1m>> %s\033[0m\n' "$1"; }
 
 step "build groth16bls (CPU) + native Rust verifier"
 ( cd "$GODIR" && go build -o "$TMP/groth16bls" ./cmd/groth16bls )
-( cd "$RUSTDIR" && cargo build --release --bin verify_cardano >/dev/null 2>&1 )
-VERIFY="$RUSTDIR/target/release/verify_cardano"
+( cd "$RUSTDIR" && cargo build --release --bin verify_portable >/dev/null 2>&1 )
+VERIFY="$RUSTDIR/target/release/verify_portable"
 
 step "groth16bls setup --dev  (compile ReceiptTemplate(50) + INSECURE dev keys)"
 "$TMP/groth16bls" setup --dev --keys "$TMP"
 
-step "groth16bls prove --dev  (prove the real identity_bls seal -> Cardano-v2 artifacts)"
+step "groth16bls prove --dev  (prove the real identity_bls seal -> portable-v2 artifacts)"
 "$TMP/groth16bls" prove --dev --keys "$TMP" --seal "$SEAL" --out "$TMP"
-ls -l "$TMP"/{vk,proof,public}.cardano.bin
+ls -l "$TMP"/{vk,proof,public}.portable.bin
 
 step "native Rust verify  (independent verifier must ACCEPT the fresh proof)"
-"$VERIFY" "$TMP/vk.cardano.bin" "$TMP/proof.cardano.bin" "$TMP/public.cardano.bin"
+"$VERIFY" "$TMP/vk.portable.bin" "$TMP/proof.portable.bin" "$TMP/public.portable.bin"
 
 step "negative: tamper one proof byte  (independent verifier must REJECT)"
-cp "$TMP/proof.cardano.bin" "$TMP/proof.tampered.bin"
+cp "$TMP/proof.portable.bin" "$TMP/proof.tampered.bin"
 python3 - "$TMP/proof.tampered.bin" <<'PY'
 import sys
 p = sys.argv[1]
@@ -52,7 +52,7 @@ b = bytearray(open(p, "rb").read())
 b[40] ^= 1            # flip a bit inside the A point
 open(p, "wb").write(b)
 PY
-if "$VERIFY" "$TMP/vk.cardano.bin" "$TMP/proof.tampered.bin" "$TMP/public.cardano.bin"; then
+if "$VERIFY" "$TMP/vk.portable.bin" "$TMP/proof.tampered.bin" "$TMP/public.portable.bin"; then
     echo "FAIL: tampered proof was accepted"
     exit 1
 fi

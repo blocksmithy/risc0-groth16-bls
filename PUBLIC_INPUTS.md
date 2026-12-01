@@ -29,7 +29,7 @@ the on-chain verifier, so a version/program change needs no new circuit or cerem
 
 Total: **5 public scalars** (BLS12-381 Fr). gnark's emulated-field range checks inject exactly one
 bsb22 (Pedersen) commitment, so the proof carries `n_commitments = 1` and the verifying key's `K`
-array has **7 entries** (1 one-wire + 5 public + 1 commitment). The on-chain (Aiken) verifier MUST
+array has **7 entries** (1 one-wire + 5 public + 1 commitment). An on-chain verifier MUST
 include the commitment and its proof-of-knowledge terms in the pairing check.
 
 ## Digest split (`control_root`, `claim_digest`) - RISC0 `split_digest`

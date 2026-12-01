@@ -2,7 +2,7 @@
 name = "groth16-bls-verify"
 version = "0.1.0"
 edition = "2021"
-description = "Native Rust verifier for the BLS12-381 Groth16 (+bsb22 commitment) proofs produced by the stark-to-snark-bls gnark prover. Mirrors gnark's verification equation exactly; reads the Cardano-v2 / Zcash-compressed byte format."
+description = "Native Rust verifier for the BLS12-381 Groth16 (+bsb22 commitment) proofs produced by the stark-to-snark-bls gnark prover. Mirrors gnark's verification equation exactly; reads the portable-v2 byte format (Zcash/IETF-compressed points)."
 license = "Apache-2.0"
 
 [dependencies]
