@@ -10,6 +10,7 @@
 package keys
 
 import (
+	"context"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -21,6 +22,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -173,14 +175,71 @@ func FileSHA256(path string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// downloadStallTimeout aborts a key download that receives no data for this long, whether it is
+// waiting for the response or for the next part of the body. There is deliberately no cap on the
+// total time: the proving key is about 2 GB, a slow but steady link must be able to finish (at
+// 1.1 MB/s that takes about 30 minutes), and the file is SHA-256-checked against the manifest after
+// the download either way. A variable so tests can shorten it.
+var downloadStallTimeout = 2 * time.Minute
+
+// progressReader records the time of the last read that returned data.
+type progressReader struct {
+	r    io.Reader
+	last *atomic.Int64 // UnixNano
+}
+
+func (p progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		p.last.Store(time.Now().UnixNano())
+	}
+	return n, err
+}
+
 func download(url, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
-	c := &http.Client{Timeout: 30 * time.Minute}
-	resp, err := c.Get(url)
+	stall := downloadStallTimeout
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
+	}
+
+	// Watchdog: cancel the request once no data has arrived for `stall`.
+	var last atomic.Int64
+	var stalled atomic.Bool
+	last.Store(time.Now().UnixNano())
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		tick := time.NewTicker(stall / 4)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case now := <-tick.C:
+				if now.Sub(time.Unix(0, last.Load())) > stall {
+					stalled.Store(true)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	stallErr := func(err error) error {
+		if stalled.Load() {
+			return fmt.Errorf("GET %s: download stalled: no data for %s", url, stall)
+		}
+		return err
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return stallErr(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -191,10 +250,10 @@ func download(url, dst string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(f, resp.Body); err != nil {
+	if _, err := io.Copy(f, progressReader{r: resp.Body, last: &last}); err != nil {
 		f.Close()
 		_ = os.Remove(tmp)
-		return err
+		return stallErr(err)
 	}
 	if err := f.Close(); err != nil {
 		return err
