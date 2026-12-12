@@ -1,9 +1,13 @@
 # End to end: a RISC Zero program to a verified BLS12-381 Groth16 proof
 
-> **Status (2026-11-30): not runnable as written.** The `small-ceremony-2026-06` key-set this guide
-> uses is revoked (gnark GHSA-3mvx-pp85-pm65; risc0 GHSA-g6qg-9j8p-7j87), and the fork tag
-> `v3.0.5-bls.1` predates the risc0 v3.1.0 security release. The guide will be updated for the
-> risc0 v3.1.0-based fork tag and the new ceremony key. Until then, only `--dev` keys work.
+> **Status (2026-12-12): the fork steps are out of date.** `groth16bls` now resolves the new active
+> key-set `small-ceremony-2026-12` (risc0 3.1.0 circuit), so the prover prerequisites and
+> [Verifying the proof elsewhere](#verifying-the-proof-elsewhere) work as written. The fork steps
+> below still use the revoked setup: the tag `v3.0.5-bls.1` and its `small_ceremony_2026_06()`
+> constructor (gnark GHSA-3mvx-pp85-pm65; risc0 GHSA-g6qg-9j8p-7j87). On the risc0 v3.1.0-based fork
+> (`v3.1.0-bls.2`), the relying party installs the key with
+> `Groth16BlsReceiptVerifierParameters::with_verifying_key(...)`, passing the bytes of
+> `go/keys/small-ceremony-2026-12/vk.portable.bin`. The guide will be rewritten for that fork tag.
 
 This walks a real RISC Zero guest - the stock `hello-world` example - from execution all the way to a
 BLS12-381 Groth16 proof that verifies, in a single prover call. The proof is in the portable wire
@@ -95,7 +99,7 @@ RISC0_GROTH16_BLS_BIN=/path/to/go/groth16bls \
 ```
 
 On the first run the prover pauses for several minutes with no progress output while it downloads about
-2.3 GB (the proving key and constraint system) into `~/.risc0/groth16-bls/`. This is the key fetch, not
+2.5 GB (the proving key and constraint system) into `~/.risc0/groth16-bls/`. This is the key fetch, not
 a hang. Expected output:
 
 ```
@@ -125,8 +129,8 @@ The receipt's seal is the portable-v2 proof; the same bytes verify two other way
 
 ## Notes
 
-- There is currently **no default key**: `small-ceremony-2026-06` (a 10-participant Phase-2 MPC
-  ceremony) is revoked (see the status note above). `--dev` selects the insecure dev key for local
-  work only. The code is not yet externally audited.
+- The default key-set is `small-ceremony-2026-12` (a 10-participant Phase-2 MPC ceremony, finalized
+  2026-12-11); `small-ceremony-2026-06` is revoked (see the status note above). `--dev` selects the
+  insecure dev key for local work only. The code is not yet externally audited.
 - For GPU proving, build `groth16bls-gpu` (`make groth16bls-gpu`, ICICLE/CUDA) and the fork picks it up
   when compiled with `cuda`.

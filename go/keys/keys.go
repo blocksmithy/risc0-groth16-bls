@@ -32,6 +32,7 @@ var manifestJSON []byte
 // Add one line per additional key-set.
 //
 //go:embed small-ceremony-2026-06/vk.bin
+//go:embed small-ceremony-2026-12/vk.bin
 var vkFS embed.FS
 
 // Ceremony records the provenance of a key-set (for transparency; not security-critical).
