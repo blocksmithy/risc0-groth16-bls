@@ -81,8 +81,17 @@ embedded vk, and downloads the proving key + constraint system from the ceremony
 SHA-256-verified against the manifest, then cached in `~/.risc0/groth16-bls/`). `--key NAME` selects a
 different key-set; `--keys DIR` uses a custom keys directory.
 
-**There is currently no active key-set: `prove` fails closed until a new ceremony is run.** The
-previous key-set, **`small-ceremony-2026-06`** (a 10-participant Phase-2 MPC ceremony sealed with a
+The active key-set is **`small-ceremony-2026-12`**: a 10-participant Phase-2 MPC ceremony for the
+risc0 3.1.0 / gnark v0.16.5 circuit (`ccs_sha256`
+`714955459003ba3ecdfad4b11136b78f1ff66ba9402501eec64c0fec5689f9e9`), finalized 2026-12-11 and sealed
+with a Cardano mainnet block-hash beacon
+([release](https://github.com/blocksmithy/risc0-groth16-bls/releases/tag/keys-small-ceremony-2026-12)).
+Its verifying key is `go/keys/small-ceremony-2026-12/vk.bin` (ceremony fingerprint
+`26abd9db3def0d8a724bf5b67bf432ba0d5071dfa664cba9db3fea3399e31a72`); verifiers outside gnark use
+`vk.portable.bin` next to it, whose SHA-256
+`075543f43bec37e983d6e8c7612895675654a2e10ef661fe6046956811d7e412` is the gate value the prover pins.
+
+The previous key-set, **`small-ceremony-2026-06`** (a 10-participant Phase-2 MPC ceremony sealed with a
 Cardano mainnet block-hash beacon,
 [release](https://github.com/blocksmithy/risc0-groth16-bls/releases/tag/keys-small-ceremony-2026-06)),
 is **revoked** (2026-11-30): its circuit was compiled with gnark v0.15.0, whose emulated small-field
