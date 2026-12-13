@@ -1,14 +1,5 @@
 # End to end: a RISC Zero program to a verified BLS12-381 Groth16 proof
 
-> **Status (2026-12-12): the fork steps are out of date.** `groth16bls` now resolves the new active
-> key-set `small-ceremony-2026-12` (risc0 3.1.0 circuit), so the prover prerequisites and
-> [Verifying the proof elsewhere](#verifying-the-proof-elsewhere) work as written. The fork steps
-> below still use the revoked setup: the tag `v3.0.5-bls.1` and its `small_ceremony_2026_06()`
-> constructor (gnark GHSA-3mvx-pp85-pm65; risc0 GHSA-g6qg-9j8p-7j87). On the risc0 v3.1.0-based fork
-> (`v3.1.0-bls.2`), the relying party installs the key with
-> `Groth16BlsReceiptVerifierParameters::with_verifying_key(...)`, passing the bytes of
-> `go/keys/small-ceremony-2026-12/vk.portable.bin`. The guide will be rewritten for that fork tag.
-
 This walks a real RISC Zero guest - the stock `hello-world` example - from execution all the way to a
 BLS12-381 Groth16 proof that verifies, in a single prover call. The proof is in the portable wire
 format, so the same bytes verify on-chain (with a chain's BLS12-381 pairing operations) and off-chain
@@ -39,21 +30,37 @@ No key handling is needed: on the first non-dev prove, `groth16bls` resolves the
 its manifest, downloads the proving key from the ceremony release (SHA-256-verified), and caches it
 under `~/.risc0/groth16-bls/`. The verifying key is already embedded.
 
-**2. Clone the RISC Zero fork** (adds `poseidon_bls`, `identity_bls`, `ReceiptKind::Groth16Bls`, and the
-`small_ceremony_2026_06` verifying key):
+**2. Clone the RISC Zero fork** (RISC Zero v3.1.0 plus `poseidon_bls`, `identity_bls`,
+`ReceiptKind::Groth16Bls`, and the `small-ceremony-2026-12` verifying key):
 
 ```sh
-git clone --depth 1 -b v3.0.5-bls.1 https://github.com/blocksmithy/risc0
+git clone --depth 1 -b v3.1.0-bls.3 https://github.com/blocksmithy/risc0
 ```
 
-The fork is a large repository and uses Git LFS; `--depth 1` keeps the checkout to roughly 150 MB.
+The fork is a large repository and uses Git LFS; `--depth 1` keeps the checkout to roughly 320 MB.
+
+**3. Drop the `smartcore-ml` example from the examples workspace.** Its git dependency
+`https://github.com/risc0/smartcore.git` no longer exists upstream, so Cargo cannot load the
+`examples/` workspace while that member is listed. Delete the line `"smartcore-ml",` from the
+`members` list in `examples/Cargo.toml`; `hello-world` does not depend on it.
 
 ## Prove and verify the hello-world example
 
 The fork ships `examples/hello-world`: a guest that proves it knows the factors of 391 without
-revealing them. Two small edits turn its receipt into a BLS12-381 Groth16 receipt.
+revealing them. Three small edits turn its receipt into a BLS12-381 Groth16 receipt and verify it.
 
-### 1. Prove to a BLS Groth16 receipt
+### 1. Enable the fork's `bls` feature
+
+In `examples/hello-world/Cargo.toml`, turn on `bls` for `risc0-zkvm`:
+
+```toml
+risc0-zkvm = { path = "../../risc0/zkvm", features = ["bls"] }
+```
+
+The BLS12-381 verifier and the embedded ceremony key are behind this feature. Without it the
+`small_ceremony_2026_12()` call below does not compile, and a `Groth16Bls` receipt fails verification.
+
+### 2. Prove to a BLS Groth16 receipt
 
 In `examples/hello-world/src/lib.rs`, replace the `prove` call so it proves with `groth16_bls` (drop the now-unused `let prover`):
 
@@ -71,26 +78,31 @@ if let InnerReceipt::Groth16Bls(ref g) = receipt.inner {
 }
 ```
 
-### 2. Verify against the ceremony key
+### 3. Verify against the ceremony key
 
 In `examples/hello-world/src/main.rs`, replace the `receipt.verify(...)` call to install the production
 verifying key and verify. The BLS verifier has no default key (it is ceremony-specific), so the relying
-party installs it explicitly - here, the key baked into the fork:
+party installs it explicitly - here, the `small-ceremony-2026-12` key baked into the fork. Those are the
+same bytes as [go/keys/small-ceremony-2026-12/vk.portable.bin](go/keys/small-ceremony-2026-12/vk.portable.bin)
+(SHA-256 `075543f43bec37e983d6e8c7612895675654a2e10ef661fe6046956811d7e412`):
 
 ```rust
 use risc0_zkvm::{Groth16BlsReceiptVerifierParameters, VerifierContext};
 
 // ...after obtaining `receipt`:
 let ctx = VerifierContext::default().with_groth16_bls_verifier_parameters(
-    Groth16BlsReceiptVerifierParameters::small_ceremony_2026_06(),
+    Groth16BlsReceiptVerifierParameters::small_ceremony_2026_12(),
 );
 receipt
     .verify_with_context(&ctx, MULTIPLY_ID)
     .expect("BLS Groth16 receipt failed to verify");
-println!("verified the BLS12-381 Groth16 receipt against the small-ceremony key");
+println!("verified the BLS12-381 Groth16 receipt against the small-ceremony-2026-12 key");
 ```
 
-### 3. Run it
+A relying party that gets the key from elsewhere passes its bytes to
+`Groth16BlsReceiptVerifierParameters::with_verifying_key(...)` instead.
+
+### 4. Run it
 
 ```sh
 cd examples/hello-world
@@ -98,15 +110,20 @@ RISC0_GROTH16_BLS_BIN=/path/to/go/groth16bls \
   cargo run --release --features prove
 ```
 
-On the first run the prover pauses for several minutes with no progress output while it downloads about
-2.5 GB (the proving key and constraint system) into `~/.risc0/groth16-bls/`. This is the key fetch, not
-a hang. Expected output:
+On the first run the prover pauses with no progress output while it downloads about 2.5 GB (the
+proving key and constraint system) into `~/.risc0/groth16-bls/`. This is the key fetch, not a hang. At
+the roughly 1.2 MB/s the release CDN delivered on 2026-12-12 it takes about half an hour; the download
+only aborts if no data arrives for two minutes. Expected output:
 
 ```
 produced a BLS12-381 Groth16 receipt (388-byte seal)
 I know the factors of 391, and I can prove it!
-verified the BLS12-381 Groth16 receipt against the small-ceremony key
+verified the BLS12-381 Groth16 receipt against the small-ceremony-2026-12 key
 ```
+
+Measured on 2026-12-13 on a 16-thread laptop CPU, with the keys already cached: the first release build
+of the fork took about 36 minutes and the run itself about 12 minutes, CPU only. Peak memory of a
+single process was about 10 GB.
 
 That is the full pipeline: a guest program proven to a BLS12-381 Groth16 receipt and verified, with no
 manual steps between `prove` and a checkable proof.
@@ -130,7 +147,8 @@ The receipt's seal is the portable-v2 proof; the same bytes verify two other way
 ## Notes
 
 - The default key-set is `small-ceremony-2026-12` (a 10-participant Phase-2 MPC ceremony, finalized
-  2026-12-11); `small-ceremony-2026-06` is revoked (see the status note above). `--dev` selects the
+  2026-12-11). `small-ceremony-2026-06` is revoked (gnark GHSA-3mvx-pp85-pm65; risc0
+  GHSA-g6qg-9j8p-7j87); do not use the fork tag `v3.0.5-bls.1`, which embeds it. `--dev` selects the
   insecure dev key for local work only. The code is not yet externally audited.
 - For GPU proving, build `groth16bls-gpu` (`make groth16bls-gpu`, ICICLE/CUDA) and the fork picks it up
   when compiled with `cuda`.
