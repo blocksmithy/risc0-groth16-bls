@@ -326,7 +326,7 @@ func count(name string, c frontend.Circuit) {
 
 func main() {
 	fmt.Println("# R1CS constraint counts (BLS12-381). Regenerate: make constraints-report.")
-	fmt.Println("# Full verifier stark.VerifyReceipt (validity + FRI + 5-input claim binding, 50 queries) = 5,896,298 R1CS")
+	fmt.Println("# Full verifier stark.VerifyReceipt (validity + FRI + 5-input claim binding, 50 queries) = 3,228,905 R1CS")
 	fmt.Println("# (~25s compile; run `COMPILE_RECEIPT=1 go run ./cmd/constraints` to re-measure).")
 	fmt.Println("# gadget                                   r1cs")
 	count("poseidon_bls.Permute (1 perm)", &permC{})

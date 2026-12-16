@@ -75,13 +75,13 @@ func EvalU(f *bb.Field, coeffU []bb.E4, z bb.E4) []bb.E4 {
 		}
 		for i := 0; i < r.Size; i++ {
 			k := powOf(r.Backs[i])
-			acc := d[0]
+			terms := []bb.E4{d[0]}
 			kj := big.NewInt(1)
 			for j := 1; j < r.Size; j++ {
 				kj = new(big.Int).Mod(new(big.Int).Mul(kj, k), friP) // k^j mod p (exact, Go-side)
-				acc = f.E4Add(acc, f.E4ScalarMulConst(d[j], kj))
+				terms = append(terms, f.E4ScalarMulConst(d[j], kj))
 			}
-			evalU = append(evalU, acc)
+			evalU = append(evalU, f.E4Sum(terms...))
 		}
 		curPos += r.Size
 	}
