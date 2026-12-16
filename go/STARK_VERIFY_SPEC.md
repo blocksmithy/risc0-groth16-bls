@@ -2,8 +2,8 @@
 
 Specification of the RISC0 succinct-receipt verifier (`risc0_zkp::verify`) as implemented by this
 circuit, derived from risc0 v3.0.5 (`github.com/blocksmithy/risc0`, tag `v3.0.5-bls.1`) and re-pinned to
-risc0 v3.1.0 (fork tag `v3.1.0-bls.1`; the `zkp/src/verify/` code cited below is unchanged between the
-two, only the recursion constraint tables changed). Trace field is
+risc0 v3.2.0 (fork commit `880a2609aaa2bf222ddf08cdb411be68c5821ed9`; the `zkp/src/verify/` code cited below
+is unchanged since v3.0.5, only the recursion constraint tables changed). Trace field is
 BabyBear `p=0x78000001`, extension `Fp4 = F_p[X]/(X^4+11)`. Transcript hash = Poseidon over
 BLS12-381 Fr (t=3 sponge), already implemented in `go/hash/poseidon_bls/`.
 
@@ -68,12 +68,12 @@ eval_u (len 643): eval each register poly at x=z·back_one^back, back_one=ROU_RE
 result = `poly_ext(poly_mix, eval_u, [out,mix]).tot`; reconstruct check from last 16 coeff_u
 (remap [0,2,1,3]); assert `check·((3z)^tot_cycles − 1) == result` (C(z)==Q(z)·Z_H(z)).
 
-**poly_ext** (`recursion/src/poly_ext.rs`, DEF ret=1228, 12359 steps). Op counts:
-Const 284, Get 669, GetGlobal 52, Add 4061, Sub 1385, Mul 4679, True 1, AndEqz 1076, AndCond 152.
+**poly_ext** (`recursion/src/poly_ext.rs`, DEF ret=1224, 12366 steps). Op counts:
+Const 284, Get 669, GetGlobal 52, Add 4067, Sub 1389, Mul 4680, True 1, AndEqz 1072, AndCond 152.
 Semantics (`adapter.rs:306-358`): Get(t)=eval_u[t]; GetGlobal(b,off)=args[b][off] (b0=out,b1=mix)->Fp4;
 Add/Sub/Mul Fp4; True={tot:0,mul:1}; AndEqz(c,inner)={tot:c.tot+c.mul·inner, mul:c.mul·mix};
 AndCond(c,cond,inner)={tot:c.tot+cond·inner.tot·c.mul, mul:c.mul·inner.mul}; result=mix_vars[ret].tot.
-POLY_MIX_POWERS: 158 distinct powers (`info.rs:33-46`).
+POLY_MIX_POWERS: 160 distinct powers (`info.rs:33-46`).
 `fri_eval_taps` (`mod.rs:217-258`): per-query DEEP combine over 5 combos + check slot,
 tap_mix_pows len reg_count=163, check_mix_pows len 16.
 

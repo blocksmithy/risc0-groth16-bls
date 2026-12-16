@@ -54,12 +54,15 @@ in-circuit binding is `code_root == control_id` (the circuit does not hardcode t
 ## Expected platform constants (checked by the on-chain verifier, NOT baked in the circuit)
 
 - inputs 0,1 == `split(ALLOWED_CONTROL_ROOT)` where `ALLOWED_CONTROL_ROOT =
-  e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d` (the standard poseidon2 root,
-  risc0 v3.1.0) - as Fr: low = `122454446009092889111564049266976489190`,
-  high = `38990139598553237306463054510761161097`.
+  361e9e5b78c94f38bce5bb51b4c8c0464ade2e6b1a57500bb857a33443d0d775` (the standard poseidon2 root,
+  risc0 v3.2.0) - as Fr: low = `94046951470068220727376938339584056886`,
+  high = `156640243397195282733245577213684670026`.
 - input 4 == `BLS_IDENTITY_CONTROL_ID =
-  acb4279b0e36f4c80040b8f019ebf13b751b6afeede44e5d320dbd3811e8070d` (as `digest_to_fr`:
-  `5894036630482720121630060047785859614673375303215898317376435973397376644268`; risc0 v3.1.0 BLS fork).
+  b182a24d3d021653422be786870772450d060df2b675058b20e126da17144350` (as `digest_to_fr`:
+  `36303545317981245618064502712970185857260736675915881101706522927840996000433`; risc0 v3.2.0 BLS fork).
+- The risc0 v3.1.0 values (`e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d`,
+  `acb4279b0e36f4c80040b8f019ebf13b751b6afeede44e5d320dbd3811e8070d`) must no longer be accepted: the
+  v3.1.0 recursion circuit is affected by risc0 GHSA-2hwm-f3w3-mqh4 (fixed in v3.2.0).
 - The risc0 v3.0.5 values (`a54dc85ac99f851c92d7c96d7318af41dbe7c0194edfcc37eb4d422a998c1f56`,
   `5b53e73e4d7c7a440567053460d07f582c62b6b9dafd1cb6e116092068409368`) must no longer be accepted: the
   v3.0.5 recursion/rv32im circuits are affected by risc0 GHSA-g6qg-9j8p-7j87 and the v3.1.0 fixes.

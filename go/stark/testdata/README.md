@@ -25,7 +25,7 @@ are each internally self-consistent yet attest to different seals - a silent-pas
 | File | Produced by | Contents |
 |---|---|---|
 | `taps.json` | `dump_polyext_and_taps` (recursion crate) | tap registers + combos (DEEP-ALI) |
-| `polyext_def.json` | `dump_polyext_and_taps` | the 12,359-step `poly_ext` validity program |
+| `polyext_def.json` | `dump_polyext_and_taps` | the 12,366-step `poly_ext` validity program |
 
 These are embedded into the verifier via `go:embed` (see `deep_tables.go`); regenerate with
 `make deep-tables` only when bumping the risc0 circuit.

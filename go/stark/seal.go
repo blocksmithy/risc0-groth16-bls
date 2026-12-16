@@ -74,7 +74,7 @@ func decodeMont(m uint32) frontend.Variable {
 // wire), so each satisfying witness has exactly one canonical seal encoding. Rejecting non-canonical
 // encodings here makes the seal -> witness map accept exactly the seals RISC0 accepts; an in-circuit
 // byte-level copy of the digest would only re-check a wire that is canonical by construction.
-// Source: risc0 v3.1.0 (read_iop.rs / merkle.rs / baby_bear.rs unchanged since v3.0.5).
+// Source: risc0 v3.2.0 (read_iop.rs / merkle.rs / baby_bear.rs unchanged since v3.0.5).
 var blsFrModulus = ecc.BLS12_381.ScalarField()
 
 // fieldWord decodes one seal field-element word, rejecting a non-canonical (>= P) Montgomery word.
