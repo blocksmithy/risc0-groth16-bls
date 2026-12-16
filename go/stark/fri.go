@@ -63,11 +63,11 @@ func powConst(f *bb.Field, base *big.Int, bits []frontend.Variable) *bb.Elem {
 func foldDataExt(f *bb.Field, dataExt []bb.E4, groupLSBs []frontend.Variable, mix bb.E4, rpo2 int) bb.E4 {
 	result := make([]bb.E4, 16)
 	for i := 0; i < 16; i++ {
-		acc := f.E4ScalarMulConst(dataExt[0], friTwiddle[0][i])
-		for k := 1; k < 16; k++ {
-			acc = f.E4Add(acc, f.E4ScalarMulConst(dataExt[k], friTwiddle[k][i]))
+		terms := make([]bb.E4, 16)
+		for k := range terms {
+			terms[k] = f.E4ScalarMulConst(dataExt[k], friTwiddle[k][i])
 		}
-		result[i] = acc
+		result[i] = f.E4Sum(terms...)
 	}
 	invwk := powConst(f, rouRev[rpo2], groupLSBs)
 	return PolyEval(f, result, f.E4ScalarMul(mix, invwk))

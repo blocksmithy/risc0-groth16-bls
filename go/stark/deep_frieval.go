@@ -23,16 +23,13 @@ func DeepQueryX(f *bb.Field, posBits []frontend.Variable) *bb.Elem {
 // coeff_u and the FRI mix challenge. Mirrors verify/mod.rs:400-426. Columns sharing a tap-set are
 // grouped into a single combo (same DEEP-ALI denominator).
 func ComboU(f *bb.Field, coeffU []bb.E4, friMix bb.E4) (comboU, tapMixPows, checkMixPows []bb.E4) {
-	comboU = make([]bb.E4, tapsTable.TotComboBacks+1)
-	for i := range comboU {
-		comboU[i] = f.E4Zero()
-	}
+	terms := make([][]bb.E4, tapsTable.TotComboBacks+1) // summands of each combo_u entry
 	curMix := f.E4One()
 	curPos := 0
 	for _, r := range tapsTable.Regs {
 		base := tapsTable.ComboBegin[r.Combo]
 		for i := 0; i < r.Size; i++ {
-			comboU[base+i] = f.E4Add(comboU[base+i], f.E4Mul(curMix, coeffU[curPos+i]))
+			terms[base+i] = append(terms[base+i], f.E4Mul(curMix, coeffU[curPos+i]))
 		}
 		tapMixPows = append(tapMixPows, curMix)
 		curMix = f.E4Mul(curMix, friMix)
@@ -40,10 +37,14 @@ func ComboU(f *bb.Field, coeffU []bb.E4, friMix bb.E4) (comboU, tapMixPows, chec
 	}
 	for i := 0; i < tapsTable.CheckSize; i++ {
 		idx := tapsTable.TotComboBacks
-		comboU[idx] = f.E4Add(comboU[idx], f.E4Mul(curMix, coeffU[curPos]))
+		terms[idx] = append(terms[idx], f.E4Mul(curMix, coeffU[curPos]))
 		curPos++
 		checkMixPows = append(checkMixPows, curMix)
 		curMix = f.E4Mul(curMix, friMix)
+	}
+	comboU = make([]bb.E4, len(terms))
+	for i := range terms {
+		comboU[i] = f.E4Sum(terms[i]...)
 	}
 	return
 }
@@ -60,17 +61,18 @@ func FriEvalTaps(f *bb.Field, comboU []bb.E4, checkRow []*bb.Elem, xBase *bb.Ele
 	comboCount := tapsTable.CombosCount
 	x := f.E4From(xBase, f.Const(0), f.Const(0), f.Const(0))
 
-	tot := make([]bb.E4, comboCount+1)
-	for i := range tot {
-		tot[i] = f.E4Zero()
-	}
+	terms := make([][]bb.E4, comboCount+1) // summands of each combo total
 	for ri, r := range tapsTable.Regs {
 		// cur · rows[group][offset]  (tap_mix_pow is Fp4, the row element is base)
 		term := f.E4ScalarMul(tapMixPows[ri], rows[r.Group][r.Offset])
-		tot[r.Combo] = f.E4Add(tot[r.Combo], term)
+		terms[r.Combo] = append(terms[r.Combo], term)
 	}
 	for i := 0; i < tapsTable.CheckSize; i++ {
-		tot[comboCount] = f.E4Add(tot[comboCount], f.E4ScalarMul(checkMixPows[i], checkRow[i]))
+		terms[comboCount] = append(terms[comboCount], f.E4ScalarMul(checkMixPows[i], checkRow[i]))
+	}
+	tot := make([]bb.E4, len(terms))
+	for i := range terms {
+		tot[i] = f.E4Sum(terms[i]...)
 	}
 
 	powOf := func(b int) *big.Int { return new(big.Int).Exp(friBackOne, big.NewInt(int64(b)), friP) }
