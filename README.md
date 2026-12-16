@@ -76,12 +76,19 @@ For **proving**, `groth16bls` ships with a key manifest and fetches the large pr
 groth16bls prove --seal seal.bin --out .
 ```
 
-No flags, no env var, no dev key: it resolves the active key-set from `go/keys/manifest.json`, uses the
+**There is no active key-set at the moment** (see below), so this command refuses to run until a new
+one is added. With an active key-set it needs no flags, no env var and no dev key: it resolves the active key-set from `go/keys/manifest.json`, uses the
 embedded vk, and downloads the proving key + constraint system from the ceremony release (each
 SHA-256-verified against the manifest, then cached in `~/.risc0/groth16-bls/`). `--key NAME` selects a
 different key-set; `--keys DIR` uses a custom keys directory.
 
-The active key-set is **`small-ceremony-2026-12`**: a 10-participant Phase-2 MPC ceremony for the
+**`small-ceremony-2026-12` is revoked** (2026-12-16): its circuit embeds the risc0 v3.1.0 recursion
+tables, which accept receipts for false statements ([GHSA-2hwm-f3w3-mqh4](https://github.com/risc0/risc0/security/advisories/GHSA-2hwm-f3w3-mqh4),
+fixed in risc0 v3.2.0). A proof that verifies under this key is not evidence that the claimed program
+ran. Do not deploy a verifier with it, and stop relying on any that is deployed. A key-set for risc0
+v3.2.0 needs a new circuit and a new ceremony.
+
+For the record, it came from a 10-participant Phase-2 MPC ceremony for the
 risc0 3.1.0 / gnark v0.16.5 circuit (`ccs_sha256`
 `714955459003ba3ecdfad4b11136b78f1ff66ba9402501eec64c0fec5689f9e9`), finalized 2026-12-11 and sealed
 with a Cardano mainnet block-hash beacon
@@ -91,12 +98,12 @@ Its verifying key is `go/keys/small-ceremony-2026-12/vk.bin` (ceremony fingerpri
 `vk.portable.bin` next to it, whose SHA-256
 `075543f43bec37e983d6e8c7612895675654a2e10ef661fe6046956811d7e412` is the gate value the prover pins.
 
-The previous key-set, **`small-ceremony-2026-06`** (a 10-participant Phase-2 MPC ceremony sealed with a
+The key-set before it, **`small-ceremony-2026-06`** (a 10-participant Phase-2 MPC ceremony sealed with a
 Cardano mainnet block-hash beacon,
 [release](https://github.com/blocksmithy/risc0-groth16-bls/releases/tag/keys-small-ceremony-2026-06)),
 is **revoked** (2026-11-30): its circuit was compiled with gnark v0.15.0, whose emulated small-field
 arithmetic is unsound (gnark GHSA-3mvx-pp85-pm65), and it embeds the risc0 v3.0.5 recursion tables
-(risc0 GHSA-g6qg-9j8p-7j87). It stays in the manifest as an auditable record; `Resolve` refuses it.
+(risc0 GHSA-g6qg-9j8p-7j87). Both stay in the manifest as auditable records; `Resolve` refuses them.
 For development, use `groth16bls setup --dev --keys DIR` and `prove --dev --keys DIR`.
 
 ## Build and test
@@ -118,7 +125,8 @@ security boundary.
 
 The Groth16 keys come from a Phase-2 MPC ceremony (see Keys); `prove` fails closed unless the loaded
 key matches the pinned ceremony fingerprint, so it cannot silently fall back to an insecure dev key.
-The current key is from a small (10-participant) ceremony; a larger one is planned.
+Both recorded key-sets are revoked, so `prove` needs `--dev` (insecure, development only) until a new
+ceremony has been held.
 
 ## Documents
 

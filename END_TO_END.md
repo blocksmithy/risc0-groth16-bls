@@ -1,5 +1,11 @@
 # End to end: a RISC Zero program to a verified BLS12-381 Groth16 proof
 
+> [!CAUTION]
+> This guide uses RISC Zero v3.1.0 and the `small-ceremony-2026-12` key. Both are unsafe: a prover can
+> produce receipts for false statements ([GHSA-2hwm-f3w3-mqh4](https://github.com/risc0/risc0/security/advisories/GHSA-2hwm-f3w3-mqh4)).
+> The key-set is revoked and `groth16bls prove` refuses it, so the steps below no longer run as written.
+> The guide will be updated for RISC Zero v3.2.0 and a new key.
+
 This walks a real RISC Zero guest - the stock `hello-world` example - from execution all the way to a
 BLS12-381 Groth16 proof that verifies, in a single prover call. The proof is in the portable wire
 format, so the same bytes verify on-chain (with a chain's BLS12-381 pairing operations) and off-chain
@@ -146,9 +152,9 @@ The receipt's seal is the portable-v2 proof; the same bytes verify two other way
 
 ## Notes
 
-- The default key-set is `small-ceremony-2026-12` (a 10-participant Phase-2 MPC ceremony, finalized
-  2026-12-11). `small-ceremony-2026-06` is revoked (gnark GHSA-3mvx-pp85-pm65; risc0
-  GHSA-g6qg-9j8p-7j87); do not use the fork tag `v3.0.5-bls.1`, which embeds it. `--dev` selects the
+- There is no active key-set. `small-ceremony-2026-12` is revoked (risc0 GHSA-2hwm-f3w3-mqh4), and so is
+  `small-ceremony-2026-06` (gnark GHSA-3mvx-pp85-pm65; risc0 GHSA-g6qg-9j8p-7j87). Do not use the fork
+  tags that embed them: `v3.1.0-bls.3` and `v3.0.5-bls.1`. `--dev` selects the
   insecure dev key for local work only. The code is not yet externally audited.
 - For GPU proving, build `groth16bls-gpu` (`make groth16bls-gpu`, ICICLE/CUDA) and the fork picks it up
   when compiled with `cuda`.
