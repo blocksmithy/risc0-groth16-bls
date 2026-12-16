@@ -1,0 +1,12 @@
+{
+  "fork_commit": "06ebab74a62b2b460b51b4a6d7d726755dfc6b4f",
+  "generator": "seals 1 to 5: fork test dump_identity_bls_fixture (as tools/gen_extra_seals.sh runs it); seal 6: the same guest with a 200-byte journal, seal_6.journal.bin, image ID 32889299d08c20465e62ebcf1f5480d1c2bb0c4e327f1e9bfd76f040896e0101",
+  "seals": [
+    {"file": "seal_1.bin", "sha256": "183b11066fe8678bc29a417f81da594bff93204ea5f01d5759d5fd8ac67a1bab", "claim_digest": "f954a01f8b13c8941496294a2f8efff01b4b37a70c0766f436d7d353af0213f7"},
+    {"file": "seal_2.bin", "sha256": "7a736b178eab249470dd1053fc6299684a0edfda0b6060ce4a0b160ccac9b063", "claim_digest": "f954a01f8b13c8941496294a2f8efff01b4b37a70c0766f436d7d353af0213f7"},
+    {"file": "seal_3.bin", "sha256": "6b74c4fc142db3c93d79da9df71b1f51b78d73698d129041170814a93dde0beb", "claim_digest": "f954a01f8b13c8941496294a2f8efff01b4b37a70c0766f436d7d353af0213f7"},
+    {"file": "seal_4.bin", "sha256": "a5f08444d1b960c09c601b120487e7e43ea830c2da77be88464682daaf54929f", "claim_digest": "f954a01f8b13c8941496294a2f8efff01b4b37a70c0766f436d7d353af0213f7"},
+    {"file": "seal_5.bin", "sha256": "d9fdde57517b595abfea3706f8712bf5e78a562de5e2daeea73617541ef8e635", "claim_digest": "f954a01f8b13c8941496294a2f8efff01b4b37a70c0766f436d7d353af0213f7"},
+    {"file": "seal_6.bin", "sha256": "384a7f85a6b014a2ba73b2744efc567f2a1fa25d6c3ba4978edce79cf698278e", "claim_digest": "ce35ff6196188b60dbad8f924329910775c4d052734f80748987c343321206c0"}
+  ]
+}
