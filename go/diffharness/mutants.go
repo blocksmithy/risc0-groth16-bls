@@ -14,7 +14,7 @@ type Mutant struct {
 	Why    string
 }
 
-// Mutants removes one check each. The expected outcomes are the measured ones (2026-12-01, 115-case
+// Mutants removes one check each. The expected outcomes are the measured ones (2026-12-17, 250-case
 // corpus; DIFFERENTIAL_HARNESS.md "Mutation testing"); a change in any of them fails the mutation run.
 var Mutants = []Mutant{
 	{

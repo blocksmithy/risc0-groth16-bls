@@ -117,17 +117,16 @@ How strong is the corpus? Each mutant (`go/diffharness/mutants.go`) removes one 
 of the module; `cmd/diffmutants` builds the circuit oracle from that copy, reruns it on the corpus
 and diffs against the RISC0 verdicts (a circuit mutant cannot change those). A mutant is *killed* if
 the differential fails. Every mutant records its expected outcome and the run fails if any outcome
-changes, so the mutation score is pinned too. Measured 2026-12-01 on the v3.1.0 circuit, with the
-115-case and the 225-case corpus, same outcomes (kill counts below are for 225). Not yet repeated on
-v3.2.0:
+changes, so the mutation score is pinned too. Measured 2026-12-17 on the v3.2.0 circuit with
+the 250-case corpus; the outcomes are the same as on v3.1.0 (2026-12-01):
 
 | Check removed | Outcome | Killed by / why it survives |
 |---|---|---|
-| claim: control-root binding | killed | 2 statement cases |
-| claim: claim-digest binding | killed | 9 statement cases |
-| claim: code root = control id | killed | 2 statement cases |
-| Merkle: root compare | killed | 78 path and random cases (siblings feed no other check) |
-| transcript: check-root commit | killed | all 6 valid seals (challenges diverge from RISC0's) |
+| claim: control-root binding | killed | 3 statement cases |
+| claim: claim-digest binding | killed | 11 statement cases |
+| claim: code root = control id | killed | 3 statement cases |
+| Merkle: root compare | killed | 88 path and random cases (siblings feed no other check) |
+| transcript: check-root commit | killed | all 7 valid seals (challenges diverge from RISC0's) |
 | driver: po2 pin | survives | masked: the seal parser rejects po2 != 18 first |
 | BabyBear: canonicality predicate | survives | masked: the seal parser rejects encoding twins first (the in-circuit check is defence in depth) |
 | claim: 16-bit half checks | survives | needs an otherwise valid seal with a half >= 2^16 (crafted proof) |
