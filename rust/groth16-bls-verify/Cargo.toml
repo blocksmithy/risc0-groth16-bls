@@ -1,6 +1,6 @@
 [package]
 name = "groth16-bls-verify"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Native Rust verifier for the BLS12-381 Groth16 (+bsb22 commitment) proofs produced by the stark-to-snark-bls gnark prover. Mirrors gnark's verification equation exactly; reads the portable-v2 byte format (Zcash/IETF-compressed points)."
 license = "Apache-2.0"
@@ -9,9 +9,12 @@ license = "Apache-2.0"
 # zkcrypto bls12_381 reads gnark's IETF/Zcash compressed encoding natively (from_compressed,
 # with on-curve + subgroup checks) and provides the pairing — unlike arkworks' own serialization.
 bls12_381 = "0.9.2"
-group = "0.14.0"
-ff = "0.14.0"
+group = { version = "0.14.0", default-features = false }
 sha2 = "0.11.3"
 
 [dev-dependencies]
 bls12_381 = "0.9.2"
+
+# The tests run over a thousand pairings.
+[profile.test]
+opt-level = 3
