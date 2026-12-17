@@ -1,8 +1,9 @@
 {
-  "active": "small-ceremony-2026-12",
+  "active": "",
   "keysets": {
     "small-ceremony-2026-12": {
       "description": "10-participant Phase-2 MPC ceremony for the risc0-groth16-bls circuit (risc0 3.1.0 recursion tables, gnark v0.16.5); finalized 2026-12-11, sealed with a Cardano mainnet block-hash beacon.",
+      "revoked": "2026-12-16: its circuit embeds the risc0 v3.1.0 recursion tables, which accept receipts for false statements (GHSA-2hwm-f3w3-mqh4, fixed in risc0 v3.2.0). A new circuit and a new Phase-2 ceremony are required.",
       "vk_gate_sha256": "075543f43bec37e983d6e8c7612895675654a2e10ef661fe6046956811d7e412",
       "vk_fingerprint_sha256": "26abd9db3def0d8a724bf5b67bf432ba0d5071dfa664cba9db3fea3399e31a72",
       "ccs_sha256": "714955459003ba3ecdfad4b11136b78f1ff66ba9402501eec64c0fec5689f9e9",
