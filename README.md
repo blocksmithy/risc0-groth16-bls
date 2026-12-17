@@ -65,7 +65,9 @@ extension are used for the FRI/DEEP arithmetic only.
   BLS12-381 constraint system; `groth16bls` proves it. This is what makes a STARK cheap to check
   on-chain.
 - **Native (Rust):** `rust/groth16-bls-verify` verifies the resulting Groth16 proof in the portable wire
-  format - the same check an on-chain verifier performs, runnable off-chain.
+  format - the same check an on-chain verifier performs, runnable off-chain. Call `verify_receipt` with
+  the key, control root, claim digest and control ID you expect. `verify_portable` checks the proof
+  only, not what it proves.
 
 ## Keys
 

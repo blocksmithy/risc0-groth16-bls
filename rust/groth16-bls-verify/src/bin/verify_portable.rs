@@ -2,6 +2,9 @@
 // Used by the full-pipeline e2e (tools/pipeline_e2e.sh) to confirm an INDEPENDENT verifier accepts a
 // freshly-proved seal - an on-chain verifier checks the same equation.
 //
+// It checks the proof only: the public inputs are taken from the file as they are. To check what was
+// proven, use the library's verify_receipt.
+//
 //   verify_portable <vk.portable.bin> <proof.portable.bin> <public.portable.bin>
 //
 // Exit: 0 = accepted, 1 = rejected (bad/tampered proof), 2 = usage / IO error.
@@ -29,7 +32,10 @@ fn main() -> ExitCode {
 
     match verify_portable(&vk, &proof, &public) {
         Ok(()) => {
-            println!("VERIFIED: native Rust BLS12-381 Groth16 verify accepted the proof");
+            println!(
+                "VERIFIED: native Rust BLS12-381 Groth16 verify accepted the proof (for the public inputs \
+                 in the file; not compared with an expected statement)"
+            );
             ExitCode::SUCCESS
         }
         Err(e) => {
