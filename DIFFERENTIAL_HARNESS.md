@@ -92,7 +92,7 @@ must come from the proof checks. An "encoding twin" keeps the value but makes th
 non-canonical (field word + P, digest + r): RISC0 rejects it at its read boundary, and so must the
 seal parser. These are the cases where the oracles diverged before 2026-11-30 (D1).
 
-## Results (2026-12-16, risc0 fork `880a2609aaa2bf222ddf08cdb411be68c5821ed9`, circuit 5,896,298 R1CS)
+## Results (2026-12-17, risc0 fork `880a2609aaa2bf222ddf08cdb411be68c5821ed9`, circuit 3,228,905 R1CS)
 
 - **250 cases, 0 failing.** RISC0 and the circuit accept exactly the seven valid seals (the committed
   one and the six extra ones); both reject all 243 other cases, every one at the predicted circuit
@@ -106,6 +106,9 @@ seal parser. These are the cases where the oracles diverged before 2026-11-30 (D
 - The verdicts are committed: `testdata/diffharness/circuit_250.json` and `risc0_250.json`. Each verdict
   has the SHA-256 of the seal file it judged.
 
+The same 250 cases on the circuit before it was made smaller (2026-12-16, 5,896,298 R1CS) gave the same
+verdicts, case by case; only the constraint numbers in the reasons differ.
+
 The first run (2026-12-01, risc0 v3.1.0, 225 cases, circuit 5,898,962 R1CS) also had no failing case.
 On it, **the harness was shown to catch an accept-superset bug**: with the seal parser's canonicality
 checks removed (a temporary local edit, the pre-2026-11-30 behaviour behind D1), the differ failed with
@@ -117,7 +120,7 @@ How strong is the corpus? Each mutant (`go/diffharness/mutants.go`) removes one 
 of the module; `cmd/diffmutants` builds the circuit oracle from that copy, reruns it on the corpus
 and diffs against the RISC0 verdicts (a circuit mutant cannot change those). A mutant is *killed* if
 the differential fails. Every mutant records its expected outcome and the run fails if any outcome
-changes, so the mutation score is pinned too. Measured 2026-12-17 on the v3.2.0 circuit with
+changes, so the mutation score is pinned too. Measured 2026-12-17 on the 3,228,905-R1CS circuit with
 the 250-case corpus; the outcomes are the same as on v3.1.0 (2026-12-01):
 
 | Check removed | Outcome | Killed by / why it survives |
