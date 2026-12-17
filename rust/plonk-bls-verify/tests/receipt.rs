@@ -2,7 +2,10 @@
 //! plonk` from the Filecoin parameters), checked against what RISC0 says about those receipts.
 //!
 //! - `proof` / `public`: testdata/identity_bls/seal.bin
-//! - `journal-200.proof`: the fork's fixture with a 200-byte journal
+//! - `journal-200.proof` / `journal-200.public`: the fork's fixture with a 200-byte journal
+//!
+//! The two `public` files are the same bytes the Groth16 prover writes for these receipts: the
+//! public inputs depend on the statement only.
 
 use plonk_bls_verify::{
     parse_proof, parse_public, parse_vk, verify_portable, verify_receipt, Error, Statement,
@@ -12,6 +15,7 @@ const VK: &[u8] = include_bytes!("../../../go/plonkbls/vk.portable.bin");
 const PROOF: &[u8] = include_bytes!("../testdata/proof.portable.bin");
 const PUBLIC: &[u8] = include_bytes!("../testdata/public.portable.bin");
 const PROOF_200: &[u8] = include_bytes!("../testdata/journal-200.proof.portable.bin");
+const PUBLIC_200: &[u8] = include_bytes!("../testdata/journal-200.public.portable.bin");
 
 fn hex32(s: &str) -> [u8; 32] {
     assert_eq!(s.len(), 64);
@@ -42,6 +46,7 @@ fn accepts_the_real_receipts() {
     assert_eq!(verify_receipt(VK, PROOF, &base()), Ok(()));
     assert_eq!(verify_receipt(VK, PROOF_200, &journal_200()), Ok(()));
     assert_eq!(verify_portable(VK, PROOF, PUBLIC), Ok(()));
+    assert_eq!(verify_portable(VK, PROOF_200, PUBLIC_200), Ok(()));
     assert_eq!(PROOF.len(), 740);
 }
 
@@ -49,6 +54,10 @@ fn accepts_the_real_receipts() {
 #[test]
 fn split_matches_the_provers_public_inputs() {
     assert_eq!(parse_public(PUBLIC).unwrap(), base().public_inputs().unwrap());
+    assert_eq!(parse_public(PUBLIC_200).unwrap(), journal_200().public_inputs().unwrap());
+    assert_eq!(PUBLIC.len(), 168);
+    assert_eq!(PUBLIC_200.len(), 168);
+    assert_ne!(PUBLIC, PUBLIC_200);
 }
 
 #[test]
