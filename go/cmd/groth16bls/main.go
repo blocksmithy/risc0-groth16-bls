@@ -10,6 +10,10 @@
 //	circuit-id [--check] print the frozen-circuit fingerprint (sha256 of the R1CS the ceremony keys);
 //	                     --check <pin.json> fails on drift.
 //
+// Proof system: --format groth16 (default) or --format plonk, for setup, prove, verify and circuit-id.
+// Both prove the same circuit and the same 5 public inputs. PLONK (plonk.go) needs no ceremony: its
+// setup takes public KZG parameters and has to arrive at the key pinned in go/plonkbls.
+//
 // Keys directory (the "component dir"): --keys flag > $RISC0_GROTH16_BLS_HOME > ~/.risc0/groth16-bls.
 // Holds ccs.bin, pk.bin, vk.bin (+ an INSECURE_DEV marker for dev keys).
 //
@@ -74,26 +78,38 @@ func main() {
 	if len(os.Args) < 2 {
 		usage()
 	}
+	format, args, err := takeFormat(os.Args[2:])
+	if err != nil {
+		die("%v", err)
+	}
+	if format == formatPlonk {
+		cmd := plonkCommand(os.Args[1])
+		if cmd == nil {
+			die("%q has no --format plonk", os.Args[1])
+		}
+		cmd(args)
+		return
+	}
 	switch os.Args[1] {
 	case "setup":
-		cmdSetup(os.Args[2:])
+		cmdSetup(args)
 	case "prove":
-		cmdProve(os.Args[2:])
+		cmdProve(args)
 	case "verify":
-		cmdVerify(os.Args[2:])
+		cmdVerify(args)
 	case "circuit-id":
-		cmdCircuitID(os.Args[2:])
+		cmdCircuitID(args)
 	case "emit-ccs":
-		cmdEmitCCS(os.Args[2:])
+		cmdEmitCCS(args)
 	case "dump":
-		cmdDump(os.Args[2:])
+		cmdDump(args)
 	default:
 		usage()
 	}
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: groth16bls <setup|prove|verify|circuit-id|emit-ccs|dump> [flags]")
+	fmt.Fprintln(os.Stderr, "usage: groth16bls <setup|prove|verify|circuit-id|emit-ccs|dump> [--format groth16|plonk] [flags]")
 	os.Exit(2)
 }
 

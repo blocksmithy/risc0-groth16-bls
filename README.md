@@ -50,10 +50,12 @@ extension are used for the FRI/DEEP arithmetic only.
 | `go/stark/` | The in-circuit RISC Zero STARK verifier (gnark, BLS12-381): validity spine, FRI, claim binding, driven by in-circuit Fiat-Shamir. |
 | `go/hash/poseidon_bls/` | In-circuit Poseidon over BLS12-381 Fr (`poseidonperm_x5_255_3`), matching the RISC Zero `poseidon_bls` suite. |
 | `go/field/babybear/` | Emulated BabyBear and its degree-4 extension, used for FRI/DEEP arithmetic. |
-| `go/cmd/groth16bls/` | The gnark prover backend (`setup`, `prove`, `verify`, `emit-ccs`, `circuit-id`). |
+| `go/cmd/groth16bls/` | The gnark prover backend (`setup`, `prove`, `verify`, `emit-ccs`, `circuit-id`); `--format plonk` selects PLONK ([docs/PLONK.md](docs/PLONK.md)). |
+| `go/plonkbls/` | PLONK keys from the Filecoin KZG parameters, and the pinned PLONK verifying key. |
 | `go/keys/` | Committed verifying keys + the key manifest; proving keys are fetched from the release. |
 | `go/serialize/` | Portable wire-format serialization (`*.portable.bin`) of proof / public input / verifying key. |
 | `rust/groth16-bls-verify/` | Standalone `no_std` native BLS12-381 Groth16 verifier for the portable-format proof. |
+| `rust/plonk-bls-verify/` | The same for PLONK proofs. |
 | `prototype/poseidon_bls/` | Provenance for the Poseidon constants: generator scripts and reference vectors. |
 | `testdata/` | The real `identity_bls` seal and claim used as the cross-language known-answer corpus. |
 
