@@ -13,6 +13,26 @@
 //! Inputs are the portable-v2 byte format (`*.portable.bin`; points in the Zcash/IETF compressed
 //! encoding, which the zkcrypto `bls12_381` crate decodes natively). An on-chain verifier checks the
 //! same equation.
+//!
+//! # Which function to call
+//!
+//! Use [`verify_receipt`]. The caller says which statement it expects, and the five public inputs are
+//! computed from it. [`verify_portable`] checks the proof only: it takes the public inputs as given,
+//! so it says nothing about *what* was proven unless the caller compares them itself.
+//!
+//! In both cases the caller names the verifying key it trusts. This crate has no default key.
+//!
+//! # A proof is not an identifier
+//!
+//! Every byte of the inputs is significant: trailing bytes and non-canonical encodings are refused.
+//! Groth16 proofs can still be re-randomized by anyone into a different valid proof of the same
+//! statement, so never use a proof or its hash to detect duplicates. Use the statement.
+
+#![no_std]
+
+extern crate alloc;
+
+use alloc::{format, string::String, vec, vec::Vec};
 
 use bls12_381::{
     multi_miller_loop, pairing, G1Affine, G1Projective, G2Affine, G2Prepared, Gt, Scalar,
@@ -28,6 +48,8 @@ const FR_HASH_L: usize = 48;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     Truncated(&'static str),
+    /// The input goes on after the last field of its format.
+    TrailingBytes(&'static str),
     BadPoint(&'static str),
     BadScalar(&'static str),
     CommitmentMismatch,
@@ -78,11 +100,14 @@ impl<'a> Reader<'a> {
         Self { b, i: 0 }
     }
     fn take(&mut self, n: usize, what: &'static str) -> Result<&'a [u8], Error> {
-        if self.i + n > self.b.len() {
-            return Err(Error::Truncated(what));
-        }
-        let s = &self.b[self.i..self.i + n];
-        self.i += n;
+        // Checked: on a 32-bit target `i + n` could wrap.
+        let end = self
+            .i
+            .checked_add(n)
+            .filter(|&end| end <= self.b.len())
+            .ok_or(Error::Truncated(what))?;
+        let s = &self.b[self.i..end];
+        self.i = end;
         Ok(s)
     }
     fn u32(&mut self, what: &'static str) -> Result<u32, Error> {
@@ -101,11 +126,19 @@ impl<'a> Reader<'a> {
         buf.copy_from_slice(s);
         Option::<G2Affine>::from(G2Affine::from_compressed(&buf)).ok_or(Error::BadPoint(what))
     }
-    fn done(&self) -> bool {
-        self.i == self.b.len()
+    /// Every parser ends here, so that no two byte strings parse to the same value.
+    fn finish(self, what: &'static str) -> Result<(), Error> {
+        if self.i != self.b.len() {
+            return Err(Error::TrailingBytes(what));
+        }
+        Ok(())
     }
 }
 
+// The counts below come from the input. Never reserve memory from them: a hostile u32 asks for
+// hundreds of GB and aborts the process. `Vec::new()` grows only as far as the reads succeed.
+
+/// parse_vk reads the portable-v2 verifying key (`vk.portable.bin`).
 pub fn parse_vk(bytes: &[u8]) -> Result<VerifyingKey, Error> {
     let mut r = Reader::new(bytes);
     let alpha_g1 = r.g1("alpha_g1")?;
@@ -113,24 +146,25 @@ pub fn parse_vk(bytes: &[u8]) -> Result<VerifyingKey, Error> {
     let gamma_g2 = r.g2("gamma_g2")?;
     let delta_g2 = r.g2("delta_g2")?;
     let ic_count = r.u32("ic_count")? as usize;
-    let mut ic = Vec::with_capacity(ic_count);
+    let mut ic = Vec::new();
     for _ in 0..ic_count {
         ic.push(r.g1("ic")?);
     }
     let n_c = r.u32("nC")? as usize;
-    let mut commitment_keys = Vec::with_capacity(n_c);
-    let mut committed = Vec::with_capacity(n_c);
+    let mut commitment_keys = Vec::new();
+    let mut committed = Vec::new();
     for _ in 0..n_c {
         let g = r.g2("pedersen_G")?;
         let g_sigma_neg = r.g2("pedersen_GSigmaNeg")?;
         let n_idx = r.u32("committed_count")? as usize;
-        let mut idxs = Vec::with_capacity(n_idx);
+        let mut idxs = Vec::new();
         for _ in 0..n_idx {
             idxs.push(r.u32("committed_index")?);
         }
         commitment_keys.push(CommitmentKey { g, g_sigma_neg });
         committed.push(idxs);
     }
+    r.finish("verifying key")?;
     Ok(VerifyingKey {
         alpha_g1,
         beta_g2,
@@ -142,14 +176,15 @@ pub fn parse_vk(bytes: &[u8]) -> Result<VerifyingKey, Error> {
     })
 }
 
+/// parse_proof reads the portable-v2 proof (`proof.portable.bin`, the receipt's seal).
 pub fn parse_proof(bytes: &[u8]) -> Result<Proof, Error> {
     let mut r = Reader::new(bytes);
     let a = r.g1("a_g1")?;
     let b = r.g2("b_g2")?;
     let c = r.g1("c_g1")?;
     let n_c = r.u32("nC")? as usize;
-    let mut commitments = Vec::with_capacity(n_c);
-    let mut commitments_uncompressed = Vec::with_capacity(n_c);
+    let mut commitments = Vec::new();
+    let mut commitments_uncompressed = Vec::new();
     for _ in 0..n_c {
         let cm = r.g1("commitment")?;
         let unc = r.take(96, "commitment_uncompressed")?;
@@ -165,6 +200,7 @@ pub fn parse_proof(bytes: &[u8]) -> Result<Proof, Error> {
         commitments_uncompressed.push(buf);
     }
     let commitment_pok = r.g1("commitment_pok")?;
+    r.finish("proof")?;
     Ok(Proof {
         a,
         b,
@@ -186,14 +222,12 @@ pub fn parse_public(bytes: &[u8]) -> Result<Vec<Scalar>, Error> {
             "n_limbs_per_scalar = {n_limbs}, native verifier requires 1"
         )));
     }
-    let mut out = Vec::with_capacity(n_inner);
+    let mut out = Vec::new();
     for _ in 0..n_inner {
         let s = r.take(32, "public scalar")?;
         out.push(scalar_from_be(s)?);
     }
-    if !r.done() {
-        return Err(Error::Truncated("public.bin has trailing bytes"));
-    }
+    r.finish("public inputs")?;
     Ok(out)
 }
 
@@ -205,7 +239,7 @@ pub fn parse_public(bytes: &[u8]) -> Result<Vec<Scalar>, Error> {
 fn expand_message_xmd(msg: &[u8], dst: &[u8], len_in_bytes: usize) -> Vec<u8> {
     const B_IN_BYTES: usize = 32; // SHA-256 output
     const S_IN_BYTES: usize = 64; // SHA-256 block
-    let ell = (len_in_bytes + B_IN_BYTES - 1) / B_IN_BYTES;
+    let ell = len_in_bytes.div_ceil(B_IN_BYTES);
     assert!(ell <= 255 && dst.len() <= 255);
     let size_domain = dst.len() as u8;
 
@@ -271,11 +305,22 @@ fn fr_hash(msg: &[u8], dst: &[u8]) -> Scalar {
 }
 
 /// verify checks a parsed proof against a VK and the public inputs (the risc0 5-input schema),
-/// returning Ok(()) iff gnark's verification equation holds.
+/// returning Ok(()) iff gnark's verification equation holds. Like [`verify_portable`] it checks the
+/// proof only: the caller must know that `public` is the statement it expects.
 pub fn verify(vk: &VerifyingKey, proof: &Proof, public: &[Scalar]) -> Result<(), Error> {
     let n_c = vk.commitment_keys.len();
-    if proof.commitments.len() != n_c || vk.committed.len() != n_c {
+    if proof.commitments.len() != n_c
+        || proof.commitments_uncompressed.len() != n_c
+        || vk.committed.len() != n_c
+    {
         return Err(Error::UnsupportedShape("commitment count mismatch".into()));
+    }
+    // The challenge hashes the uncompressed copy, the pairing uses the point. parse_proof has compared
+    // them, but the fields are public and a Proof can be built without it.
+    for (cm, unc) in proof.commitments.iter().zip(&proof.commitments_uncompressed) {
+        if cm.to_uncompressed() != *unc {
+            return Err(Error::CommitmentMismatch);
+        }
     }
     // len(K) = (nbPublic+1) + nC  ⇒  expected public = len(ic) - 1 - nC.
     let expected_public = vk
@@ -294,7 +339,7 @@ pub fn verify(vk: &VerifyingKey, proof: &Proof, public: &[Scalar]) -> Result<(),
     // (2) per-commitment challenge h_j, appended to the public vector.
     let mut public_ext = public.to_vec();
     for j in 0..n_c {
-        let mut prehash = Vec::with_capacity(96 + 32 * vk.committed[j].len());
+        let mut prehash = Vec::new();
         prehash.extend_from_slice(&proof.commitments_uncompressed[j]);
         for &idx in &vk.committed[j] {
             // 1-indexed into the ORIGINAL public vector (gnark: publicWitness[idx-1]).
@@ -356,11 +401,83 @@ pub fn verify(vk: &VerifyingKey, proof: &Proof, public: &[Scalar]) -> Result<(),
     Ok(())
 }
 
+/// What a receipt proves, in RISC0's terms. Each field is the digest's 32 bytes as RISC0 prints them
+/// in hex (`Digest::as_bytes`).
+///
+/// Every field has to come from the caller, never from whoever delivered the proof.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Statement {
+    /// `ALLOWED_CONTROL_ROOT` of the RISC0 version the caller accepts.
+    pub control_root: [u8; 32],
+    /// The digest of the `ReceiptClaim`. It covers the guest's image ID and the journal, so compute it
+    /// from the image ID the caller expects and the journal it is about to use.
+    pub claim_digest: [u8; 32],
+    /// `BLS_IDENTITY_CONTROL_ID` of the BLS fork for that RISC0 version.
+    pub control_id: [u8; 32],
+}
+
+impl Statement {
+    /// The circuit's five public inputs (PUBLIC_INPUTS.md): `[control_root_low, control_root_high,
+    /// claim_digest_low, claim_digest_high, control_id]`. An error if `control_id` is not below the
+    /// scalar field's order.
+    pub fn public_inputs(&self) -> Result<[Scalar; 5], Error> {
+        let (root_low, root_high) = split_digest(&self.control_root);
+        let (claim_low, claim_high) = split_digest(&self.claim_digest);
+        let control_id = Option::<Scalar>::from(Scalar::from_bytes(&self.control_id))
+            .ok_or(Error::BadScalar("control_id >= r"))?;
+        Ok([root_low, root_high, claim_low, claim_high, control_id])
+    }
+}
+
+/// RISC0's `split_digest`: the digest bytes as a little-endian number, cut into its (low, high) 128 bits.
+fn split_digest(digest: &[u8; 32]) -> (Scalar, Scalar) {
+    let half = |bytes: &[u8]| {
+        let mut words = [0u64; 4];
+        for (i, &b) in bytes.iter().enumerate() {
+            words[i / 8] |= u64::from(b) << (8 * (i % 8));
+        }
+        Scalar::from_raw(words) // < 2^128, so no reduction
+    };
+    (half(&digest[..16]), half(&digest[16..]))
+}
+
+/// verify_receipt checks that `proof_bytes` (the receipt's seal, `proof.portable.bin`) proves exactly
+/// `statement` under the verifying key `vk_bytes` (`vk.portable.bin`). **The recommended entry point.**
+///
+/// `vk_bytes` must be the key the caller trusts, not one that came with the proof.
+pub fn verify_receipt(
+    vk_bytes: &[u8],
+    proof_bytes: &[u8],
+    statement: &Statement,
+) -> Result<(), Error> {
+    let vk = parse_vk(vk_bytes)?;
+    let proof = parse_proof(proof_bytes)?;
+    verify(&vk, &proof, &statement.public_inputs()?)
+}
+
 /// verify_portable parses the portable-v2 vk/proof/public byte blobs (`vk.portable.bin`,
 /// `proof.portable.bin`, `public.portable.bin`) and verifies.
+///
+/// **This checks the proof only, not the statement.** It accepts any valid proof with its own public
+/// inputs, for example one of another program. Use [`verify_receipt`] unless `public_bytes` does not
+/// come from whoever delivered the proof.
 pub fn verify_portable(vk_bytes: &[u8], proof_bytes: &[u8], public_bytes: &[u8]) -> Result<(), Error> {
     let vk = parse_vk(vk_bytes)?;
     let proof = parse_proof(proof_bytes)?;
     let public = parse_public(public_bytes)?;
     verify(&vk, &proof, &public)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // `i + n` wraps to 0 here, which an unchecked addition would take for a valid end.
+    #[test]
+    fn reader_length_does_not_wrap() {
+        let mut r = Reader::new(&[0u8; 4]);
+        r.take(1, "first").unwrap();
+        assert_eq!(r.take(usize::MAX, "wrapping"), Err(Error::Truncated("wrapping")));
+        assert_eq!(r.take(3, "rest"), Ok(&[0u8; 3][..]));
+    }
 }
