@@ -5,7 +5,7 @@
 //!
 //! `testdata/`: INSECURE dev key (`groth16bls setup --dev`) + proof of the committed seal for the
 //! risc0 v3.2.0 circuit (fork commit 880a2609aaa2bf222ddf08cdb411be68c5821ed9, `ccs_sha256`
-//! d527a466dd913704d4744822dfae2605d52b3af2fbdb2c43178540d0ffa3f6de). A fixed known-answer triple
+//! 25c0cbfac0b766d9f55f9d966a9e5a8f8e6cb783c14943830ad81498771c8020). A fixed known-answer triple
 //! only; the same files replace `risc0/groth16/testdata/bls/` in the BLS fork.
 
 use groth16_bls_verify::{parse_proof, parse_public, parse_vk, verify, verify_portable, Error};
