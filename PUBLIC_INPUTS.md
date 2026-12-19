@@ -32,6 +32,33 @@ bsb22 (Pedersen) commitment, so the proof carries `n_commitments = 1` and the ve
 array has **7 entries** (1 one-wire + 5 public + 1 commitment). An on-chain verifier MUST
 include the commitment and its proof-of-knowledge terms in the pairing check.
 
+## Encodings (layout `risc0_claim_bls12_381/1`)
+
+The same five scalars, in the same order, for every proof format of a RISC0 receipt over BLS12-381
+(Groth16, PLONK, and the Halo2 wrapper in `stark-to-snark-halo2`):
+
+- **Binary:** `public.portable.bin`, 168 bytes: `u32 BE n_inner = 5 ‖ u32 BE n_limbs = 1 ‖ 5 × 32-byte
+  big-endian scalars`, each `< r`. `groth16bls prove` writes it; the Rust verifier reads it with
+  `parse_public`.
+- **Text:** each scalar as exactly 64 lowercase hex digits, big-endian, no `0x`.
+- **Digests** (`control_root`, `claim_digest`, `control_id`) keep RISC0's own hex, the byte order of
+  `Digest::as_bytes()`. A scalar is **not** its digest's hex: `control_id` the scalar is the digest's
+  bytes reversed, and each half is 16 of them reversed (see the two sections below). Worked example,
+  risc0 v3.2.0:
+
+  | Value | Hex |
+  |---|---|
+  | `BLS_IDENTITY_CONTROL_ID`, the digest | `b182a24d3d021653422be786870772450d060df2b675058b20e126da17144350` |
+  | input 4, `control_id`, the scalar | `50431417da26e1208b0575b6f20d060d4572078786e72b425316023d4da282b1` |
+  | `ALLOWED_CONTROL_ROOT`, the digest | `361e9e5b78c94f38bce5bb51b4c8c0464ade2e6b1a57500bb857a33443d0d775` |
+  | input 0, `control_root_low` | `0000000000000000000000000000000046c0c8b451bbe5bc384fc9785b9e1e36` |
+  | input 1, `control_root_high` | `0000000000000000000000000000000075d7d04334a357b80b50571a6b2ede4a` |
+
+  Known-answer files: the base seal's `public.portable.bin` has git blob
+  `5417f19f647d894cd96cb266fbe369c5733c9bc3` (sha256
+  `07b156e82e2aa93a77239cd9d1d3fb351e44400f8242e17ec975b7bdbb6dec0e`); the journal-200 seal's has sha256
+  `ea60c456f6db2776b49c44246b144db131d417fcaac8f6419e0d1b944bd84993`.
+
 ## Digest split (`control_root`, `claim_digest`) - RISC0 `split_digest`
 
 A RISC0 `Digest` is `[u32; 8]`; `as_bytes()` is its little-endian byte image. `split_digest` reverses
@@ -55,11 +82,12 @@ in-circuit binding is `code_root == control_id` (the circuit does not hardcode t
 
 - inputs 0,1 == `split(ALLOWED_CONTROL_ROOT)` where `ALLOWED_CONTROL_ROOT =
   361e9e5b78c94f38bce5bb51b4c8c0464ade2e6b1a57500bb857a33443d0d775` (the standard poseidon2 root,
-  risc0 v3.2.0) - as Fr: low = `94046951470068220727376938339584056886`,
-  high = `156640243397195282733245577213684670026`.
+  risc0 v3.2.0) - as scalars: low =
+  `0000000000000000000000000000000046c0c8b451bbe5bc384fc9785b9e1e36`, high =
+  `0000000000000000000000000000000075d7d04334a357b80b50571a6b2ede4a`.
 - input 4 == `BLS_IDENTITY_CONTROL_ID =
   b182a24d3d021653422be786870772450d060df2b675058b20e126da17144350` (as `digest_to_fr`:
-  `36303545317981245618064502712970185857260736675915881101706522927840996000433`; risc0 v3.2.0 BLS fork).
+  `50431417da26e1208b0575b6f20d060d4572078786e72b425316023d4da282b1`; risc0 v3.2.0 BLS fork).
 - The risc0 v3.1.0 values (`e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d`,
   `acb4279b0e36f4c80040b8f019ebf13b751b6afeede44e5d320dbd3811e8070d`) must no longer be accepted: the
   v3.1.0 recursion circuit is affected by risc0 GHSA-2hwm-f3w3-mqh4 (fixed in v3.2.0).
