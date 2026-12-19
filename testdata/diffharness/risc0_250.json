@@ -4,7 +4,7 @@
     "allowed_control_root": "361e9e5b78c94f38bce5bb51b4c8c0464ade2e6b1a57500bb857a33443d0d775",
     "bls_identity_control_id": "b182a24d3d021653422be786870772450d060df2b675058b20e126da17144350",
     "control_group_root": "bc1292db13b1aeea73d142a14ad2af48fbbba943c5ba93cd4ed5dcc03a9b4069",
-    "risc0_clone_head": "880a2609aaa2bf222ddf08cdb411be68c5821ed9",
+    "risc0_clone_head": "4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8",
     "verifier": "risc0_zkvm::SuccinctReceipt::verify_integrity_with_context"
   },
   "verdicts": [

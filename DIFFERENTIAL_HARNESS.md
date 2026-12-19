@@ -93,7 +93,15 @@ must come from the proof checks. An "encoding twin" keeps the value but makes th
 non-canonical (field word + P, digest + r): RISC0 rejects it at its read boundary, and so must the
 seal parser. These are the cases where the oracles diverged before 2026-11-30 (D1).
 
-## Results (2026-12-17, risc0 fork `880a2609aaa2bf222ddf08cdb411be68c5821ed9`, circuit 3,228,905 R1CS)
+## Results (2026-12-17, risc0 fork `4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8`, circuit 3,228,905 R1CS)
+
+`4bd99aef` is the head of the fork's branch `bls-3.2.0` (pushed, no tag yet). It differs from
+`880a2609aaa2bf222ddf08cdb411be68c5821ed9`, where the seals and tables come from, only in
+`verify_bls.rs`, `zkvm/src/receipt/groth16.rs` and the BLS Groth16 test data; the RISC0 oracle's
+verdicts on both commits are identical (accept, stage and reason). Two runs of the circuit oracle on
+the same seals reported a different first unsatisfied constraint in two cases (#569238 instead of
+#569239); accept and stage did not change. The differ checks the circuit's accept and stage against the
+prediction and its accept against RISC0's (`go/diffharness/differ.go`); reasons are only printed.
 
 - **250 cases, 0 failing.** RISC0 and the circuit accept exactly the seven valid seals (the committed
   one and the six extra ones); both reject all 243 other cases, every one at the predicted circuit
