@@ -20,7 +20,8 @@ make diff        # corpus -> circuit oracle -> RISC0 oracle -> differ; about 5 m
 
 `make diff` regenerates `build/diffharness/` (corpus, `circuit.json`, `risc0.json`) and fails on any
 unexplained difference. `make diff-mutants` (after `make diff`, about 45 minutes) runs the mutation
-testing below. Without the fork clone (`RISC0_CLONE`, default `../risc0-poseidon-bls-3.2.0-ref`) it
+testing below. Without the fork checkout the oracle builds against (`ORACLE_CLONE`,
+`../risc0-poseidon-bls-3.2.0-ref`, fixed by the oracle's Cargo path dependencies) it
 runs Phase 1 only: the circuit against the predicted RISC0 verdicts. `go test ./diffharness/` runs the
 fast checks; `DIFFHARNESS_SOLVE=1` adds a real R1CS solve of two seals.
 

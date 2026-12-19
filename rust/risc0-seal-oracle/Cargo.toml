@@ -10,9 +10,10 @@ description = "Differential-harness oracle: the pinned RISC0 fork's succinct-rec
 [workspace]
 
 [dependencies]
-# The pinned BLS fork (risc0 v3.2.0, commit 880a2609aaa2bf222ddf08cdb411be68c5821ed9, no tag yet), from
-# the local clone next to this repo (RISC0_CLONE = ../risc0-poseidon-bls-3.2.0-ref). Path dependencies:
-# nothing is fetched.
+# The BLS fork (risc0 v3.2.0, branch bls-3.2.0 of https://github.com/blocksmithy/risc0, no tag yet), from
+# the local checkout next to this repo (ORACLE_CLONE = ../risc0-poseidon-bls-3.2.0-ref in the Makefile,
+# which records its commit in risc0.json). Path dependencies: nothing is fetched, and cargo builds into
+# this crate's target/, not into the checkout.
 risc0-circuit-recursion = { path = "../../../risc0-poseidon-bls-3.2.0-ref/risc0/circuit/recursion", default-features = false }
 # `prove` only for the poseidon_bls hash suite, which the fork compiles under that feature.
 risc0-zkp = { path = "../../../risc0-poseidon-bls-3.2.0-ref/risc0/zkp", default-features = false, features = ["std", "prove"] }
