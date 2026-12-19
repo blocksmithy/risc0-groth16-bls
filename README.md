@@ -63,7 +63,9 @@ extension are used for the FRI/DEEP arithmetic only.
   BLS12-381 constraint system; `groth16bls` proves it. This is what makes a STARK cheap to check
   on-chain.
 - **Native (Rust):** `rust/groth16-bls-verify` verifies the resulting Groth16 proof in the portable wire
-  format - the same check an on-chain verifier performs, runnable off-chain.
+  format - the same check an on-chain verifier performs, runnable off-chain. Call `verify_receipt` with
+  the key, control root, claim digest and control ID you expect. `verify_portable` checks the proof
+  only, not what it proves.
 
 ## Keys
 
@@ -85,8 +87,12 @@ different key-set; `--keys DIR` uses a custom keys directory.
 **`small-ceremony-2026-12` is revoked** (2026-12-16): its circuit embeds the risc0 v3.1.0 recursion
 tables, which accept receipts for false statements ([GHSA-2hwm-f3w3-mqh4](https://github.com/risc0/risc0/security/advisories/GHSA-2hwm-f3w3-mqh4),
 fixed in risc0 v3.2.0). A proof that verifies under this key is not evidence that the claimed program
-ran. Do not deploy a verifier with it, and stop relying on any that is deployed. A key-set for risc0
-v3.2.0 needs a new circuit and a new ceremony.
+ran. Do not deploy a verifier with it, and stop relying on any that is deployed.
+
+The circuit now embeds the risc0 v3.2.0 recursion tables: 3,228,905 R1CS constraints (domain 2²²),
+`ccs_sha256` `25c0cbfac0b766d9f55f9d966a9e5a8f8e6cb783c14943830ad81498771c8020`, built against the
+BLS fork's v3.2.0 branch (control root `361e9e5b…`, control ID `b182a24d…`, see
+[PUBLIC_INPUTS.md](PUBLIC_INPUTS.md)). It has no ceremony key yet; a new ceremony will produce one.
 
 For the record, it came from a 10-participant Phase-2 MPC ceremony for the
 risc0 3.1.0 / gnark v0.16.5 circuit (`ccs_sha256`
