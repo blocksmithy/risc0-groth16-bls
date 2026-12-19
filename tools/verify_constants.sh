@@ -21,9 +21,12 @@ fi
 rm -f "$tmp_go"; echo "ok: poseidon_bls Go constants match vendored reference"; ok=$((ok+1))
 
 # 2. poseidon_bls Rust constants (in the risc0 clone) == freshly generated.
-# local checkout of the risc0 fork (risc0 v3.2.0 + the BLS additions; no tag yet):
-# commit 880a2609aaa2bf222ddf08cdb411be68c5821ed9 of https://github.com/blocksmithy/risc0
-RISC0_CLONE="${RISC0_CLONE:-../risc0-poseidon-bls}"
+# local checkout of the risc0 fork with the fixture-dump instrumentation (see the Makefile):
+# commit 06ebab74a62b2b460b51b4a6d7d726755dfc6b4f of https://github.com/blocksmithy/risc0, i.e.
+# 880a2609aaa2bf222ddf08cdb411be68c5821ed9 (risc0 v3.2.0 + the BLS additions; no tag yet) plus the dump code.
+RISC0_CLONE="${RISC0_CLONE:-../risc0-poseidon-bls-3.2.0-dump}"
+# cargo builds the clone's tests here, never inside the clone: other checkouts read it and need it clean.
+RISC0_TARGET="${RISC0_TARGET:-$PWD/target/risc0-fork}"
 rs_target="$RISC0_CLONE/risc0/zkp/src/core/hash/poseidon_bls/consts.rs"
 if [ -f "$rs_target" ]; then
   tmp_rs="$(mktemp)"
@@ -92,8 +95,8 @@ echo "ok: claim.go control-root/control-id constants match pinned risc0 digests"
 # (generated-artifact rule). Gated on the clone like the consts.rs check.
 if [ -d "$RISC0_CLONE/risc0/circuit/recursion" ]; then
   tmp_tables="$(mktemp -d)"
-  ( cd "$RISC0_CLONE" && POLYEXT_DUMP_DIR="$tmp_tables" \
-      cargo test -p risc0-circuit-recursion dump_polyext_and_taps >/dev/null 2>&1 ) \
+  ( cd "$RISC0_CLONE" && POLYEXT_DUMP_DIR="$tmp_tables" CARGO_TARGET_DIR="$RISC0_TARGET" \
+      cargo test --locked -p risc0-circuit-recursion dump_polyext_and_taps >/dev/null 2>&1 ) \
     || { rm -rf "$tmp_tables"; fail "dump_polyext_and_taps failed (cannot verify DEEP tables)"; }
   for f in taps.json polyext_def.json; do
     if ! diff -q "$tmp_tables/$f" "go/stark/testdata/$f" >/dev/null; then
