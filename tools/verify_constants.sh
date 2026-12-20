@@ -23,7 +23,9 @@ rm -f "$tmp_go"; echo "ok: poseidon_bls Go constants match vendored reference"; 
 # 2. poseidon_bls Rust constants (in the risc0 clone) == freshly generated.
 # local checkout of the risc0 fork with the fixture-dump instrumentation (see the Makefile):
 # commit 06ebab74a62b2b460b51b4a6d7d726755dfc6b4f of https://github.com/blocksmithy/risc0, i.e.
-# 880a2609aaa2bf222ddf08cdb411be68c5821ed9 (risc0 v3.2.0 + the BLS additions; no tag yet) plus the dump code.
+# 880a2609aaa2bf222ddf08cdb411be68c5821ed9 (risc0 v3.2.0 + the BLS additions; untagged) plus the dump code.
+# The fork's tag v3.2.0-bls.1 names 4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8, which leaves risc0/circuit,
+# risc0/zkp and control_id.rs unchanged against 880a2609.
 RISC0_CLONE="${RISC0_CLONE:-../risc0-poseidon-bls-3.2.0-dump}"
 # cargo builds the clone's tests here, never inside the clone: other checkouts read it and need it clean.
 RISC0_TARGET="${RISC0_TARGET:-$PWD/target/risc0-fork}"

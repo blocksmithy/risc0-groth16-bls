@@ -12,8 +12,9 @@ PREFIX  ?= $(HOME)/.local/bin
 # Path to the risc0 clone holding the armed fixture-dump test (override with RISC0_CLONE=...):
 # a checkout of fork commit 06ebab74a62b2b460b51b4a6d7d726755dfc6b4f of
 # https://github.com/blocksmithy/risc0, i.e. 880a2609aaa2bf222ddf08cdb411be68c5821ed9 (risc0 v3.2.0 + the
-# BLS additions; no tag yet) plus the fixture-dump instrumentation only. The fork's later commits up to
-# 4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8 leave risc0/circuit, risc0/zkp and control_id.rs unchanged.
+# BLS additions; untagged) plus the fixture-dump instrumentation only. The fork's later commits up to
+# 4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8 (tag v3.2.0-bls.1) leave risc0/circuit, risc0/zkp and
+# control_id.rs unchanged.
 RISC0_CLONE ?= ../risc0-poseidon-bls-3.2.0-dump
 # cargo builds the clone's tests here, never inside the clone (other checkouts read it and must stay clean).
 RISC0_TARGET := $(abspath target/risc0-fork)
