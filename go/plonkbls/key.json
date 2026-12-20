@@ -1,0 +1,13 @@
+{
+  "circuit": {
+    "curve": "BLS12-381",
+    "n_queries": 50,
+    "nb_gates": 7794851,
+    "nb_public_variables": 5,
+    "domain_size": 8388608,
+    "scs_serialized_bytes": 146174056,
+    "scs_sha256": "183e3dd337d818cc9ba6b73b2a41e0aefba76f25e816057cb95c2fcd90859684"
+  },
+  "tau_g2": "b16010f1b3d33aa5f3f608c385400979ed36dc3fab53d3626f519c74d7e1ebef62c9ad35796404ce2fc3ebb42167b5a1050ac27c3527072b81af0fa9a683e226da79275f2985c9e89a0db969b76e0b6be94fee874c48586737ad5588cf1e1041",
+  "vk_sha256": "818286534486c58b9b47e1b3e013c8b912d5fbba26bd7ecc95bea4689ce37f1d"
+}

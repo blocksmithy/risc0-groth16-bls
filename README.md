@@ -4,6 +4,10 @@ A gnark (Go) circuit that verifies a RISC Zero succinct STARK receipt inside a G
 **BLS12-381**, so a RISC Zero proof can be settled on any chain with native BLS12-381 pairing
 operations, with a single small pairing check, without touching BN254.
 
+The same circuit can also be proven with **PLONK** (`--format plonk`). Its keys need no ceremony: the
+verifying key follows from the circuit and the public Filecoin KZG parameters, and this repository pins
+it. See [docs/PLONK.md](docs/PLONK.md).
+
 > **Not audited.** This is a faithful in-circuit reimplementation of RISC Zero's STARK verifier
 > (`risc0_zkp::verify`), pinned to and differentially checked against the upstream source - but it has
 > **not** had a formal security audit. Review and use accordingly.
@@ -50,10 +54,12 @@ extension are used for the FRI/DEEP arithmetic only.
 | `go/stark/` | The in-circuit RISC Zero STARK verifier (gnark, BLS12-381): validity spine, FRI, claim binding, driven by in-circuit Fiat-Shamir. |
 | `go/hash/poseidon_bls/` | In-circuit Poseidon over BLS12-381 Fr (`poseidonperm_x5_255_3`), matching the RISC Zero `poseidon_bls` suite. |
 | `go/field/babybear/` | Emulated BabyBear and its degree-4 extension, used for FRI/DEEP arithmetic. |
-| `go/cmd/groth16bls/` | The gnark prover backend (`setup`, `prove`, `verify`, `emit-ccs`, `circuit-id`). |
+| `go/cmd/groth16bls/` | The gnark prover backend (`setup`, `prove`, `verify`, `emit-ccs`, `circuit-id`); `--format plonk` selects PLONK ([docs/PLONK.md](docs/PLONK.md)). |
+| `go/plonkbls/` | PLONK keys from the Filecoin KZG parameters, and the pinned PLONK verifying key. |
 | `go/keys/` | Committed verifying keys + the key manifest; proving keys are fetched from the release. |
 | `go/serialize/` | Portable wire-format serialization (`*.portable.bin`) of proof / public input / verifying key. |
 | `rust/groth16-bls-verify/` | Standalone `no_std` native BLS12-381 Groth16 verifier for the portable-format proof. |
+| `rust/plonk-bls-verify/` | The same for PLONK proofs. |
 | `prototype/poseidon_bls/` | Provenance for the Poseidon constants: generator scripts and reference vectors. |
 | `testdata/` | The real `identity_bls` seal and claim used as the cross-language known-answer corpus. |
 
@@ -65,7 +71,8 @@ extension are used for the FRI/DEEP arithmetic only.
 - **Native (Rust):** `rust/groth16-bls-verify` verifies the resulting Groth16 proof in the portable wire
   format - the same check an on-chain verifier performs, runnable off-chain. Call `verify_receipt` with
   the key, control root, claim digest and control ID you expect. `verify_portable` checks the proof
-  only, not what it proves.
+  only, not what it proves. `rust/plonk-bls-verify` does the same for PLONK proofs, with the same two
+  entry points; there the expected values go in a `Statement`.
 
 ## Keys
 
@@ -112,6 +119,12 @@ arithmetic is unsound (gnark GHSA-3mvx-pp85-pm65), and it embeds the risc0 v3.0.
 (risc0 GHSA-g6qg-9j8p-7j87). Both stay in the manifest as auditable records; `Resolve` refuses them.
 For development, use `groth16bls setup --dev --keys DIR` and `prove --dev --keys DIR`.
 
+**PLONK keys** are not in the manifest. Everyone makes them with `groth16bls setup --format plonk` from the
+Filecoin phase-1 parameters and arrives at the same verifying key; the pinned one is
+`go/plonkbls/vk.portable.bin` (SHA-256
+`818286534486c58b9b47e1b3e013c8b912d5fbba26bd7ecc95bea4689ce37f1d`). Without `--dev`,
+`prove --format plonk` refuses any other key, so PLONK proofs do not wait for a ceremony. Details in [docs/PLONK.md](docs/PLONK.md).
+
 ## Build and test
 
 ```sh
@@ -134,6 +147,11 @@ key matches the pinned ceremony fingerprint, so it cannot silently fall back to 
 Both recorded key-sets are revoked, so `prove` needs `--dev` (insecure, development only) until a new
 ceremony has been held.
 
+PLONK replaces the ceremony with the assumption that nobody knows τ behind the Filecoin phase-1
+parameters - the same assumption phase 1 of the Groth16 ceremonies already makes. `setup` checks the
+parameter file against the pinned `[τ]₂` and checks every point; without `--dev`, `prove` fails closed on
+any verifying key other than the pinned one.
+
 ## Documents
 
 | Document | Purpose |
@@ -141,5 +159,6 @@ ceremony has been held.
 | [END_TO_END.md](END_TO_END.md) | Prove and verify a RISC Zero guest end to end - the hello-world walkthrough. |
 | [go/STARK_VERIFY_SPEC.md](go/STARK_VERIFY_SPEC.md) | The RISC0 STARK verifier specification the circuit implements. |
 | [PUBLIC_INPUTS.md](PUBLIC_INPUTS.md) | Public-input layout. |
+| [docs/PLONK.md](docs/PLONK.md) | The PLONK backend: keys without a ceremony, the pinned key, the portable PLONK format. |
 
 Status: research-grade. Code-reviewed, not externally audited.
