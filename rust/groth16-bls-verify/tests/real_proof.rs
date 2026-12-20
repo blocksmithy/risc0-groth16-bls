@@ -4,8 +4,8 @@
 //! variants - demonstrates the equation is mirrored correctly (not merely accept-everything).
 //!
 //! `testdata/`: INSECURE dev key (`groth16bls setup --dev`) + proof of the committed seal for the
-//! risc0 v3.1.0 circuit (stark-to-snark-bls tag `v3.1.0-bls.1`, `ccs_sha256`
-//! 714955459003ba3ecdfad4b11136b78f1ff66ba9402501eec64c0fec5689f9e9). A fixed known-answer triple
+//! risc0 v3.2.0 circuit (fork commit 880a2609aaa2bf222ddf08cdb411be68c5821ed9, `ccs_sha256`
+//! 25c0cbfac0b766d9f55f9d966a9e5a8f8e6cb783c14943830ad81498771c8020). A fixed known-answer triple
 //! only; the same files replace `risc0/groth16/testdata/bls/` in the BLS fork.
 
 use groth16_bls_verify::{parse_proof, parse_public, parse_vk, verify, verify_portable, Error};

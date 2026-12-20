@@ -6,28 +6,28 @@ import (
 	"github.com/consensys/gnark/frontend"
 )
 
-// Claim/control binding constants. Source: risc0 v3.1.0 (upstream 22c5fb90522cb4d9427d4af6c05e747d20be2b7f;
-// BLS fork tag v3.1.0-bls.1 = 1347eeb139c668b81e65db16b08763eb4d6da476).
+// Claim/control binding constants. Source: risc0 v3.2.0 (upstream 31f6d18c3aac6032f2d1730f9886af3c2724ad6d;
+// BLS fork commit 880a2609aaa2bf222ddf08cdb411be68c5821ed9, not tagged yet).
 //
 //   - controlRootWords: the 8 little-endian u32 words of ALLOWED_CONTROL_ROOT
-//     (recursion/src/control_id.rs: e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d,
-//     identical in upstream v3.1.0 and the fork), which is the inner poseidon2 control root. The
+//     (recursion/src/control_id.rs: 361e9e5b78c94f38bce5bb51b4c8c0464ade2e6b1a57500bb857a33443d0d775,
+//     identical in upstream v3.2.0 and the fork), which is the inner poseidon2 control root. The
 //     succinct receipt's seal encodes this in the even-indexed slots of globals[0:16]
 //     (succinct.rs:179-185); each word is a canonical BabyBear element. Checked by
-//     `make verify-constants`. (v3.0.5: a54dc85ac99f851c92d7c96d7318af41dbe7c0194edfcc37eb4d422a998c1f56.)
+//     `make verify-constants`. (v3.1.0: e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d.)
 //   - blsIdentityControlIDFr: BLS_IDENTITY_CONTROL_ID
-//     (acb4279b0e36f4c80040b8f019ebf13b751b6afeede44e5d320dbd3811e8070d, fork `cargo xtask bootstrap`)
+//     (b182a24d3d021653422be786870772450d060df2b675058b20e126da17144350, fork `cargo xtask bootstrap`)
 //     interpreted as a poseidon_bls digest Fr value (digest_to_fr = little-endian bytes -> Fr) - the
 //     control_id of the identity_bls program. The seal's CODE-group Merkle root (the program
 //     control_id, succinct.rs check_code) must equal it.
-//     (v3.0.5: 5b53e73e4d7c7a440567053460d07f582c62b6b9dafd1cb6e116092068409368.)
+//     (v3.1.0: acb4279b0e36f4c80040b8f019ebf13b751b6afeede44e5d320dbd3811e8070d.)
 var (
 	controlRootWords = []*big.Int{
-		big.NewInt(334495462), big.NewInt(1257077467), big.NewInt(142285939), big.NewInt(1545592402),
-		big.NewInt(1916252553), big.NewInt(636908384), big.NewInt(406016976), big.NewInt(492124749),
+		big.NewInt(1537089078), big.NewInt(944753016), big.NewInt(1371268540), big.NewInt(1187039412),
+		big.NewInt(1798233674), big.NewInt(189814554), big.NewInt(883120056), big.NewInt(1977077827),
 	}
 	blsIdentityControlIDFr, _ = new(big.Int).SetString(
-		"5894036630482720121630060047785859614673375303215898317376435973397376644268", 10)
+		"36303545317981245618064502712970185857260736675915881101706522927840996000433", 10)
 )
 
 // BindClaim ties the verified seal output (globals) and program identity to the circuit's public

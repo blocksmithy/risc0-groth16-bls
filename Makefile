@@ -9,10 +9,15 @@ GODIR   := go
 # Install prefix for the groth16bls prover binary (RISC0's shrink_wrap_bls finds it on $PATH).
 PREFIX  ?= $(HOME)/.local/bin
 
-# Path to the risc0 clone holding the armed fixture-dump test (override with RISC0_CLONE=...).
-# local checkout of the risc0 fork (tag v3.1.0-bls.1 = risc0 v3.1.0 + the BLS additions):
-# git clone -b v3.1.0-bls.1 https://github.com/blocksmithy/risc0 ../risc0-poseidon-bls
-RISC0_CLONE ?= ../risc0-poseidon-bls
+# Path to the risc0 clone holding the armed fixture-dump test (override with RISC0_CLONE=...):
+# a checkout of fork commit 06ebab74a62b2b460b51b4a6d7d726755dfc6b4f of
+# https://github.com/blocksmithy/risc0, i.e. 880a2609aaa2bf222ddf08cdb411be68c5821ed9 (risc0 v3.2.0 + the
+# BLS additions; untagged) plus the fixture-dump instrumentation only. The fork's later commits up to
+# 4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8 (tag v3.2.0-bls.1) leave risc0/circuit, risc0/zkp and
+# control_id.rs unchanged.
+RISC0_CLONE ?= ../risc0-poseidon-bls-3.2.0-dump
+# cargo builds the clone's tests here, never inside the clone (other checkouts read it and must stay clean).
+RISC0_TARGET := $(abspath target/risc0-fork)
 
 all: verify-constants build lint test ## default sanity sweep
 
@@ -36,7 +41,7 @@ kat: ## known-answer tests vs pinned RISC0 reference values / real openings
 kat-regen: ## ATOMICALLY regenerate seal.bin + all *_real.json from ONE armed RISC0 run
 	@echo ">> dumping fresh seal + trace from the armed identity_bls fixture test..."
 	cd $(RISC0_CLONE) && RUST_LOG=error RISC0_BLS_FIXTURE_DIR=$(abspath testdata/identity_bls) \
-		cargo test -p risc0-zkvm --features prove,fixture-dump \
+		CARGO_TARGET_DIR=$(RISC0_TARGET) cargo test --locked -p risc0-zkvm --features prove,fixture-dump \
 		dump_identity_bls_fixture -- --nocapture > /tmp/kat_regen.log 2>&1
 	@grep -q 'test result: ok' /tmp/kat_regen.log || (echo "fixture dump FAILED - see /tmp/kat_regen.log" && exit 1)
 	@! grep -q 'set RISC0_BLS_FIXTURE_DIR' /tmp/kat_regen.log || (echo "fixture dump did NOT write seal.bin (RISC0_BLS_FIXTURE_DIR not seen) - see /tmp/kat_regen.log" && exit 1)
@@ -50,14 +55,14 @@ kat-regen: ## ATOMICALLY regenerate seal.bin + all *_real.json from ONE armed RI
 deep-tables: ## regenerate the STATIC DEEP-ALI tables (taps.json + polyext_def.json) from the risc0 circuit
 	@echo ">> dumping recursion taps + poly_ext DEF (changes only with the circuit version)..."
 	cd $(RISC0_CLONE) && POLYEXT_DUMP_DIR=$(abspath $(GODIR)/stark/testdata) \
-		cargo test -p risc0-circuit-recursion dump_polyext_and_taps -- --nocapture > /tmp/deep_tables.log 2>&1
+		CARGO_TARGET_DIR=$(RISC0_TARGET) cargo test --locked -p risc0-circuit-recursion dump_polyext_and_taps -- --nocapture > /tmp/deep_tables.log 2>&1
 	@grep -q 'test result: ok' /tmp/deep_tables.log || (echo "table dump FAILED - see /tmp/deep_tables.log" && exit 1)
 	@! grep -q 'set POLYEXT_DUMP_DIR' /tmp/deep_tables.log || (echo "table dump did NOT write (POLYEXT_DUMP_DIR not seen) - see /tmp/deep_tables.log" && exit 1)
 	cd $(GODIR) && $(GO) test ./stark/ -run 'EvalU|PolyExt|ComputeCheck|FriEvalTaps' -count=1
 	@echo ">> taps.json + polyext_def.json regenerated; DEEP-ALI KATs green"
 
 verify-constants: ## re-extract constants from the pinned reference and diff
-	./tools/verify_constants.sh
+	RISC0_CLONE=$(RISC0_CLONE) RISC0_TARGET=$(RISC0_TARGET) ./tools/verify_constants.sh
 
 constraints-report: ## regenerate constraints.txt (per-gadget R1CS counts); diff must be explained
 	cd $(GODIR) && $(GO) run ./cmd/constraints > ../constraints.txt

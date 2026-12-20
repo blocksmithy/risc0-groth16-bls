@@ -45,8 +45,9 @@ type E4 struct {
 
 // Field bundles the emulated base field and provides BabyBear + Fp4 operations.
 type Field struct {
-	api frontend.API
-	f   *emulated.Field[Base]
+	api     frontend.API
+	f       *emulated.Field[Base]
+	reduced map[*Elem]*Elem // results of earlier reductions, see reduce.go
 }
 
 // NewField constructs the BabyBear/Fp4 chip over the given gnark API.
@@ -55,18 +56,18 @@ func NewField(api frontend.API) (*Field, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Field{api: api, f: f}, nil
+	return &Field{api: api, f: f, reduced: make(map[*Elem]*Elem)}, nil
 }
 
 // --- base field ---
 
-func (e *Field) Add(a, b *Elem) *Elem   { return e.f.Add(a, b) }
-func (e *Field) Sub(a, b *Elem) *Elem   { return e.f.Sub(a, b) }
-func (e *Field) Mul(a, b *Elem) *Elem   { return e.f.Mul(a, b) }
+func (e *Field) Add(a, b *Elem) *Elem   { return e.add(a, b) }
+func (e *Field) Sub(a, b *Elem) *Elem   { return e.sub(a, b) }
+func (e *Field) Mul(a, b *Elem) *Elem   { return e.mul(a, b, 0) }
 func (e *Field) Const(v uint64) *Elem   { x := emulated.ValueOf[Base](v); return &x }
 func (e *Field) AssertEq(a, b *Elem)    { e.f.AssertIsEqual(a, b) }
 func (e *Field) MulConst(a *Elem, c *big.Int) *Elem {
-	return e.f.MulConst(a, c)
+	return e.mulConst(a, c)
 }
 
 // --- Fp4 ---
@@ -78,24 +79,24 @@ func (e *Field) E4From(a0, a1, a2, a3 *Elem) E4 {
 
 func (e *Field) E4Add(a, b E4) E4 {
 	return E4{C: [4]*Elem{
-		e.f.Add(a.C[0], b.C[0]),
-		e.f.Add(a.C[1], b.C[1]),
-		e.f.Add(a.C[2], b.C[2]),
-		e.f.Add(a.C[3], b.C[3]),
+		e.add(a.C[0], b.C[0]),
+		e.add(a.C[1], b.C[1]),
+		e.add(a.C[2], b.C[2]),
+		e.add(a.C[3], b.C[3]),
 	}}
 }
 
 func (e *Field) E4Sub(a, b E4) E4 {
 	return E4{C: [4]*Elem{
-		e.f.Sub(a.C[0], b.C[0]),
-		e.f.Sub(a.C[1], b.C[1]),
-		e.f.Sub(a.C[2], b.C[2]),
-		e.f.Sub(a.C[3], b.C[3]),
+		e.sub(a.C[0], b.C[0]),
+		e.sub(a.C[1], b.C[1]),
+		e.sub(a.C[2], b.C[2]),
+		e.sub(a.C[3], b.C[3]),
 	}}
 }
 
 // nb multiplies by NBETA = -11 mod p (see negBeta for why the negative constant is used).
-func (e *Field) nb(x *Elem) *Elem { return e.f.MulConst(x, negBeta) }
+func (e *Field) nb(x *Elem) *Elem { return e.mulConst(x, negBeta) }
 
 // E4Mul mirrors risc0 baby_bear.rs:762-766:
 //
@@ -104,15 +105,8 @@ func (e *Field) nb(x *Elem) *Elem { return e.f.MulConst(x, negBeta) }
 //	c2 = a0*b2 + a1*b1 + a2*b0 + NBETA*(a3*b3)
 //	c3 = a0*b3 + a1*b2 + a2*b1 + a3*b0
 func (e *Field) E4Mul(a, b E4) E4 {
-	f := e.f
-	m := func(x, y *Elem) *Elem { return f.Mul(x, y) }
-	add := func(xs ...*Elem) *Elem {
-		acc := xs[0]
-		for _, x := range xs[1:] {
-			acc = f.Add(acc, x)
-		}
-		return acc
-	}
+	m := func(x, y *Elem) *Elem { return e.mul(x, y, productHeadroom) }
+	add := e.sum
 	a0, a1, a2, a3 := a.C[0], a.C[1], a.C[2], a.C[3]
 	b0, b1, b2, b3 := b.C[0], b.C[1], b.C[2], b.C[3]
 
@@ -143,16 +137,16 @@ func (e *Field) Select(b frontend.Variable, x, y *Elem) *Elem {
 // E4ScalarMulConst scales every Fp4 limb by a base-field constant.
 func (e *Field) E4ScalarMulConst(a E4, c *big.Int) E4 {
 	return E4{C: [4]*Elem{
-		e.f.MulConst(a.C[0], c), e.f.MulConst(a.C[1], c),
-		e.f.MulConst(a.C[2], c), e.f.MulConst(a.C[3], c),
+		e.mulConst(a.C[0], c), e.mulConst(a.C[1], c),
+		e.mulConst(a.C[2], c), e.mulConst(a.C[3], c),
 	}}
 }
 
 // E4ScalarMul scales every Fp4 limb by a base-field element.
 func (e *Field) E4ScalarMul(a E4, s *Elem) E4 {
 	return E4{C: [4]*Elem{
-		e.f.Mul(a.C[0], s), e.f.Mul(a.C[1], s),
-		e.f.Mul(a.C[2], s), e.f.Mul(a.C[3], s),
+		e.mul(a.C[0], s, 0), e.mul(a.C[1], s, 0),
+		e.mul(a.C[2], s, 0), e.mul(a.C[3], s, 0),
 	}}
 }
 

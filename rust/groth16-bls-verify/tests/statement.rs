@@ -2,10 +2,12 @@
 //! `risc0/groth16/src/verify_bls.rs` at v3.1.0-bls.3 (ec4dca464cef56db5aaf1f2628c75e3bcff02222), with
 //! every bit of all three digests flipped instead of the claim's only.
 //!
-//! Two proofs of the same `identity_bls` receipt, under two keys:
-//! - `vk` / `proof` / `public`: the INSECURE dev key (see tests/real_proof.rs);
+//! Two proofs of two `identity_bls` receipts, under two keys:
+//! - `vk` / `proof` / `public`: the INSECURE dev key of the risc0 v3.2.0 circuit (see
+//!   tests/real_proof.rs), proving the v3.2.0 receipt [`statement`];
 //! - `small-ceremony-2026-12.*`: the ceremony key. It is REVOKED, because its circuit embeds the risc0
-//!   v3.1.0 tables (GHSA-2hwm-f3w3-mqh4). Here it is only a second key.
+//!   v3.1.0 tables (GHSA-2hwm-f3w3-mqh4). Here it is only a second key, proving the v3.1.0 receipt
+//!   [`statement_v310`].
 
 use bls12_381::{G1Affine, G1Projective, G2Affine, G2Projective, Scalar};
 use groth16_bls_verify::{
@@ -23,10 +25,21 @@ fn hex32(s: &str) -> [u8; 32] {
     core::array::from_fn(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
 }
 
-/// The receipt behind both proofs, with values from RISC0's side and not from our prover: the first and
-/// the last from the fork's `control_id.rs`, the claim digest as RISC0 printed it when it made the seal
-/// (go/stark/claim_test.go). All from 0ad5251a8573b7620f74ae0fe6fe292b91d12eac, risc0 v3.1.0.
+/// The receipt behind the dev proof, with values from RISC0's side and not from our prover: the first
+/// and the last from the fork's `control_id.rs`, the claim digest as RISC0 printed it when it made the
+/// seal (go/stark/claim_test.go). All from 880a2609aaa2bf222ddf08cdb411be68c5821ed9, risc0 v3.2.0
+/// (`control_id.rs` is the same at 4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8).
 fn statement() -> Statement {
+    Statement {
+        control_root: hex32("361e9e5b78c94f38bce5bb51b4c8c0464ade2e6b1a57500bb857a33443d0d775"),
+        claim_digest: hex32("f954a01f8b13c8941496294a2f8efff01b4b37a70c0766f436d7d353af0213f7"),
+        control_id: hex32("b182a24d3d021653422be786870772450d060df2b675058b20e126da17144350"),
+    }
+}
+
+/// The receipt behind the revoked ceremony key's proof, the same way: all from
+/// 0ad5251a8573b7620f74ae0fe6fe292b91d12eac, risc0 v3.1.0.
+fn statement_v310() -> Statement {
     Statement {
         control_root: hex32("e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d"),
         claim_digest: hex32("c6fa1f400c3a610f31cefbad06493e283ff6c1b50fc6fb9d526be2bc70e94e7f"),
@@ -44,18 +57,33 @@ fn split_matches_real_proof_publics() {
 #[test]
 fn accepts_the_real_receipt_under_its_own_key() {
     assert_eq!(verify_receipt(VK, PROOF, &statement()), Ok(()));
-    assert_eq!(verify_receipt(CEREMONY_VK, CEREMONY_PROOF, &statement()), Ok(()));
+    assert_eq!(verify_receipt(CEREMONY_VK, CEREMONY_PROOF, &statement_v310()), Ok(()));
 }
 
-/// Keys are not interchangeable, although both proofs are valid and prove the same statement.
+/// All five public inputs differ between the v3.1.0 and the v3.2.0 receipt, so neither proof serves
+/// for the other receipt, not even under its own key.
+#[test]
+fn a_proof_does_not_serve_for_the_other_version() {
+    let (new, old) = (statement().public_inputs().unwrap(), statement_v310().public_inputs().unwrap());
+    assert!(new.iter().zip(&old).all(|(a, b)| a != b));
+    assert_eq!(verify_receipt(VK, PROOF, &statement_v310()), Err(Error::PairingCheckFailed));
+    assert_eq!(
+        verify_receipt(CEREMONY_VK, CEREMONY_PROOF, &statement()),
+        Err(Error::PairingCheckFailed)
+    );
+}
+
+/// Keys are not interchangeable: no proof verifies under the other key, for either receipt.
 #[test]
 fn keys_do_not_cross_verify() {
     for (vk, proof) in [(VK, CEREMONY_PROOF), (CEREMONY_VK, PROOF)] {
-        let got = verify_receipt(vk, proof, &statement());
-        assert!(
-            matches!(got, Err(Error::PokCheckFailed | Error::PairingCheckFailed)),
-            "{got:?}"
-        );
+        for s in [statement(), statement_v310()] {
+            let got = verify_receipt(vk, proof, &s);
+            assert!(
+                matches!(got, Err(Error::PokCheckFailed | Error::PairingCheckFailed)),
+                "{got:?}"
+            );
+        }
     }
 }
 
