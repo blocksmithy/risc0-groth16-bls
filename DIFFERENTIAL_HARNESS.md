@@ -95,7 +95,7 @@ seal parser. These are the cases where the oracles diverged before 2026-11-30 (D
 
 ## Results (2026-12-17, risc0 fork `4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8`, circuit 3,228,905 R1CS)
 
-`4bd99aef` is the head of the fork's branch `bls-3.2.0` (pushed, no tag yet). It differs from
+`4bd99aef` is the head of the fork's branch `bls-3.2.0` and carries the signed tag `v3.2.0-bls.1`. It differs from
 `880a2609aaa2bf222ddf08cdb411be68c5821ed9`, where the seals and tables come from, only in
 `verify_bls.rs`, `zkvm/src/receipt/groth16.rs` and the BLS Groth16 test data; the RISC0 oracle's
 verdicts on both commits are identical (accept, stage and reason). Two runs of the circuit oracle on

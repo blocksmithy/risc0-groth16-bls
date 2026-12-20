@@ -17,7 +17,7 @@ N="${1:?usage: gen_extra_seals.sh N OUTDIR}"
 OUT="${2:?usage: gen_extra_seals.sh N OUTDIR}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CLONE="${RISC0_CLONE:-$REPO/../risc0-poseidon-bls-3.2.0-dump}"
-TAG_COMMIT=06ebab74a62b2b460b51b4a6d7d726755dfc6b4f # 880a2609aaa2bf222ddf08cdb411be68c5821ed9 + dump code, no tag yet
+TAG_COMMIT=06ebab74a62b2b460b51b4a6d7d726755dfc6b4f # 880a2609aaa2bf222ddf08cdb411be68c5821ed9 + dump code, both untagged (v3.2.0-bls.1 names 4bd99aef)
 WORK="${WORK:-$(mktemp -d)}"
 
 head="$(git -C "$CLONE" rev-parse HEAD)"

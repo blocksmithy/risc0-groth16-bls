@@ -10,7 +10,7 @@ description = "Differential-harness oracle: the pinned RISC0 fork's succinct-rec
 [workspace]
 
 [dependencies]
-# The BLS fork (risc0 v3.2.0, branch bls-3.2.0 of https://github.com/blocksmithy/risc0, no tag yet), from
+# The BLS fork (risc0 v3.2.0, branch bls-3.2.0 of https://github.com/blocksmithy/risc0, tag v3.2.0-bls.1), from
 # the local checkout next to this repo (ORACLE_CLONE = ../risc0-poseidon-bls-3.2.0-ref in the Makefile,
 # which records its commit in risc0.json). Path dependencies: nothing is fetched, and cargo builds into
 # this crate's target/, not into the checkout.
