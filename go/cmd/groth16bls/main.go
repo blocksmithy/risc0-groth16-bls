@@ -195,6 +195,7 @@ func cmdProve(args []string) {
 	//   --keys DIR   an explicit keys dir (advanced/custom keys); --dev allows insecure dev keys.
 	vk := groth16.NewVerifyingKey(ecc.BLS12_381)
 	var ccsPath, pkPath string
+	pkSHA := "" // hex SHA-256 of pkPath when already verified (manifest path); empty = compute on demand
 
 	if *keysDirFlag != "" || *dev {
 		dir := keysDir(*keysDirFlag)
@@ -260,6 +261,7 @@ func cmdProve(args []string) {
 		if pkPath, err = ks.EnsurePK(cache, logf); err != nil {
 			die("%v", err)
 		}
+		pkSHA = ks.PKSHA256 // EnsurePK has just checked the file against it
 	}
 
 	ccs := groth16.NewCS(ecc.BLS12_381)
@@ -267,7 +269,7 @@ func cmdProve(args []string) {
 	readFrom(ccsPath, ccs)
 	fmt.Fprintf(os.Stderr, "ccs loaded in %s\n", time.Since(tCcs).Round(time.Millisecond))
 	pk := newProvingKey() // CPU or ICICLE pk type, per build tag
-	loadProvingKey(pk, pkPath)
+	loadProvingKey(pk, pkPath, pkSHA)
 
 	sealWords := readSeal(*seal)
 	assignment, err := stark.AssignReceipt(sealWords, nQueries)
@@ -421,7 +423,9 @@ type dumpReadable interface{ ReadDump(io.Reader) error }
 type dumpWritable interface{ WriteDump(io.Writer) error }
 
 // dumpFormatTag is the first token of a dump header; bump it to invalidate older dumps wholesale.
-const dumpFormatTag = "risc0-groth16bls-dump1"
+// dump2 (was dump1): the pk is identified by its SHA-256 instead of its size, so a different key of
+// the same size (same circuit, another ceremony or setup) no longer matches an old dump.
+const dumpFormatTag = "risc0-groth16bls-dump2"
 
 // gnarkVersion reports the gnark module version this binary was built against. A raw dump made by a
 // different gnark may have a different in-memory layout, so it is part of the dump's identity.
@@ -439,22 +443,29 @@ func gnarkVersion() string {
 // dumpHeader is the one-line, self-describing header written at the front of a `<pk>.dump`. gnark's raw
 // dump is build-, arch-, and version-specific and skips every check, so the header pins the dump to the
 // exact binary and pk that produced it. A CPU-built dump fed to the GPU prover (or vice versa) carries
-// a different backend here and is rejected, instead of being mis-read into a crash.
-func dumpHeader(pkPath string) string {
-	var size int64 = -1
-	if fi, err := os.Stat(pkPath); err == nil {
-		size = fi.Size()
+// a different backend here and is rejected, instead of being mis-read into a crash. pkSHA is the hex
+// SHA-256 of the compressed pk the dump was made from (see pkSHA256).
+func dumpHeader(pkSHA string) string {
+	return fmt.Sprintf("%s backend=%s goarch=%s gnark=%s pksha256=%s\n",
+		dumpFormatTag, proverBackend, runtime.GOARCH, gnarkVersion(), pkSHA)
+}
+
+// pkSHA256 returns known when it is set (the manifest path, where EnsurePK has just checked the file
+// against it), else the SHA-256 of the file at pkPath. Hashing the ~2 GB key takes seconds, against
+// minutes for the decompressing ReadFrom the dump replaces.
+func pkSHA256(pkPath, known string) string {
+	if known != "" {
+		return known
 	}
-	return fmt.Sprintf("%s backend=%s goarch=%s gnark=%s pksize=%d\n",
-		dumpFormatTag, proverBackend, runtime.GOARCH, gnarkVersion(), size)
+	return sha256File(pkPath)
 }
 
 // openMatchingDump opens dumpPath and checks its header against the running binary. On a match it
 // returns a reader positioned at the raw dump (ready for ReadDump) plus the open file for the caller to
-// close. On any mismatch - different build/arch/gnark, a changed pk, an old headerless dump, or an
-// unreadable file - it logs the reason, closes the file, and returns ok=false so the caller falls back
-// to the safe compressed ReadFrom.
-func openMatchingDump(dumpPath, pkPath string) (io.Reader, *os.File, bool) {
+// close. On any mismatch - different build/arch/gnark, a different pk, an old dump1 or headerless dump,
+// or an unreadable file - it logs the reason, closes the file, and returns ok=false so the caller falls
+// back to the safe compressed ReadFrom.
+func openMatchingDump(dumpPath, pkSHA string) (io.Reader, *os.File, bool) {
 	f, err := os.Open(dumpPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "pk dump %s: %v; using ReadFrom\n", dumpPath, err)
@@ -462,7 +473,7 @@ func openMatchingDump(dumpPath, pkPath string) (io.Reader, *os.File, bool) {
 	}
 	br := bufio.NewReaderSize(f, 1<<22)
 	got, err := br.ReadString('\n')
-	want := dumpHeader(pkPath)
+	want := dumpHeader(pkSHA)
 	if err != nil || got != want {
 		fmt.Fprintf(os.Stderr, "ignoring pk dump (header mismatch): got %q want %q; using ReadFrom\n",
 			strings.TrimSpace(got), strings.TrimSpace(want))
@@ -480,11 +491,12 @@ func openMatchingDump(dumpPath, pkPath string) (io.Reader, *os.File, bool) {
 // by a different build (e.g. the CPU binary feeding the GPU prover) is NOT interchangeable and would be
 // mis-read into a crash. Each dump carries a header (see dumpHeader); loadProvingKey uses it only on an
 // exact match via openMatchingDump and otherwise falls back to ReadFrom, so a mismatched or stale dump
-// is ignored rather than trusted.
-func loadProvingKey(pk groth16.ProvingKey, pkPath string) {
+// is ignored rather than trusted. knownSHA is the pk's already verified SHA-256, or "" to hash the file;
+// the file is hashed only when a dump is present.
+func loadProvingKey(pk groth16.ProvingKey, pkPath, knownSHA string) {
 	dumpPath := pkPath + ".dump"
 	if fi, err := os.Stat(dumpPath); err == nil && fi.Size() > 0 {
-		if r, f, ok := openMatchingDump(dumpPath, pkPath); ok {
+		if r, f, ok := openMatchingDump(dumpPath, pkSHA256(pkPath, knownSHA)); ok {
 			defer f.Close()
 			dr, ok := pk.(dumpReadable)
 			if !ok {
@@ -565,7 +577,7 @@ func cmdDump(args []string) {
 	check := fs.Bool("check", false, "round-trip the dump and assert byte-identity")
 	_ = fs.Parse(args)
 
-	var pkPath string
+	var pkPath, knownSHA string
 	if *keysDirFlag != "" {
 		pkPath = filepath.Join(*keysDirFlag, pkFile)
 	} else {
@@ -585,6 +597,7 @@ func cmdDump(args []string) {
 		if pkPath, err = ks.EnsurePK(cache, logf); err != nil {
 			die("%v", err)
 		}
+		knownSHA = ks.PKSHA256
 	}
 
 	pk := newProvingKey()
@@ -597,7 +610,8 @@ func cmdDump(args []string) {
 		die("proving key type %T does not support WriteDump", pk)
 	}
 	dumpPath := pkPath + ".dump"
-	header := dumpHeader(pkPath)
+	pkSHA := pkSHA256(pkPath, knownSHA)
+	header := dumpHeader(pkSHA)
 	writeDump(dumpPath, header, dw)
 	fmt.Printf("wrote %s\n", dumpPath)
 
@@ -607,7 +621,7 @@ func cmdDump(args []string) {
 		if !ok {
 			die("proving key type %T does not support ReadDump", pk2)
 		}
-		r, f, ok := openMatchingDump(dumpPath, pkPath)
+		r, f, ok := openMatchingDump(dumpPath, pkSHA)
 		if !ok {
 			die("dump header check failed for %s", dumpPath)
 		}
