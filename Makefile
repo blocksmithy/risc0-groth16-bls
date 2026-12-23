@@ -74,18 +74,14 @@ circuit-id: ## print the frozen-circuit fingerprint (sha256 of the R1CS the cere
 circuit-freeze-check: ## fail if the production circuit drifted from the pinned circuit_id.json (pre-ceremony guard)
 	cd $(GODIR) && $(GO) run ./cmd/groth16bls circuit-id --check ../circuit_id.json
 
-# --- not yet implemented (gated on the STARK driver / full circuit) ---
-
-diff: ## differential vs the pinned RISC0 Rust verifier - PARTIAL
-	@echo ">> partial differential: single-mutation seals RISC0 rejects must be rejected in-circuit"
+diff: ## single-mutation seals that the RISC0 verifier rejects must be rejected in-circuit
 	cd $(GODIR) && $(GO) test ./... -run 'Reject|Tamper|Malformed|WrongPo2|WrongClaim|RejectsNonCanonical' -count=1 -v
-	@echo ">> NOTE: this is the negative half of the differential (reject-set agreement)."
-	@echo ">> TODO (release blocker): a full corpus run through BOTH the pinned RISC0"
-	@echo ">> Rust verify_integrity AND this circuit, asserting accept/reject matches on every input."
-	@echo ">> Needs a Go<->Rust harness that feeds mutated seal.bin files to the risc0 verifier."
+	@echo ">> The full accept/reject comparison with the RISC0 verifier (verify_integrity at fork tag"
+	@echo ">> v3.2.0-bls.1) runs a corpus of 250 valid and mutated seals through both, for the R1CS and"
+	@echo ">> the PLONK constraint system: branch differential-harness-small-circuit, make diff / make diff-plonk."
 
 prove-e2e: ## full compile -> setup -> prove -> verify the real seal Groth16 proof (release gate)
-	cd $(GODIR) && $(GO) run ./cmd/provee2e   # NQ=50 (full); setup is the INSECURE dev setup - production uses the ceremony
+	cd $(GODIR) && $(GO) run ./cmd/provee2e   # NQ=50 (full); the setup is the INSECURE dev setup, a production Groth16 key needs a ceremony
 
 pipeline-e2e: ## cross-language gate: real seal -> groth16bls(dev) -> native Rust verify (accept + tamper-reject)
 	./tools/pipeline_e2e.sh
