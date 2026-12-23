@@ -35,7 +35,7 @@ include the commitment and its proof-of-knowledge terms in the pairing check.
 ## Encodings (layout `risc0_claim_bls12_381/1`)
 
 The same five scalars, in the same order, for every proof format of a RISC0 receipt over BLS12-381
-(Groth16, PLONK, and the Halo2 wrapper in `stark-to-snark-halo2`):
+(Groth16 and PLONK):
 
 - **Binary:** `public.portable.bin`, 168 bytes: `u32 BE n_inner = 5 ‖ u32 BE n_limbs = 1 ‖ 5 × 32-byte
   big-endian scalars`, each `< r`. `groth16bls prove` writes it; the Rust verifier reads it with

@@ -133,7 +133,7 @@ var friGroupBits = [3]int{16, 12, 8}
 // VerifyFRIPhase continues the transcript from the validity state and verifies the FRI proof for the
 // given queries, mirroring risc0 verify/fri.rs::fri_verify. It commits the 3 FRI round roots + draws
 // their mixes, commits the final-coeffs hash, then per query draws the position and:
-//   - Merkle-opens the 4 main tap rows at the position against the committed group roots (M1),
+//   - Merkle-opens the 4 main tap rows at the position against the committed group roots,
 //     ingesting each leaf (F1 canonicality + F2 native<->emulated binding);
 //   - computes goal0 = fri_eval_taps over those rows (combo_u is QUERY-INDEPENDENT and computed
 //     ONCE here, never per query);

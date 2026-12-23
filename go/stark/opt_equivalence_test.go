@@ -25,8 +25,8 @@ import (
 // engine solves with honest hints, so a failure means the two code paths compute different field
 // values. Two distinct polynomial expressions of degree d agree at a uniformly random point with
 // probability <= d/p (p ~ 2^31, d <= 64), so each trial misses a wrong rewrite with probability
-// <= ~2^-25. The algebraic identities themselves are proven in the comments at each function and in
-// SOUNDNESS.md; this test checks that the CODE implements them.
+// <= ~2^-25. The algebraic identities themselves are proven in the comments at each function; this
+// test checks that the CODE implements them.
 
 // refE4MulP11 is the original E4Mul: NBETA = p - 11 as a 31-bit MulConst.
 func refE4MulP11(f *emulated.Field[bb.Base], a, b bb.E4) bb.E4 {
