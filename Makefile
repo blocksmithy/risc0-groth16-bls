@@ -80,7 +80,7 @@ diff: ## differential vs the pinned RISC0 Rust verifier - PARTIAL
 	@echo ">> partial differential: single-mutation seals RISC0 rejects must be rejected in-circuit"
 	cd $(GODIR) && $(GO) test ./... -run 'Reject|Tamper|Malformed|WrongPo2|WrongClaim|RejectsNonCanonical' -count=1 -v
 	@echo ">> NOTE: this is the negative half of the differential (reject-set agreement)."
-	@echo ">> TODO (release blocker, charter §8): a full corpus run through BOTH the pinned RISC0"
+	@echo ">> TODO (release blocker): a full corpus run through BOTH the pinned RISC0"
 	@echo ">> Rust verify_integrity AND this circuit, asserting accept/reject matches on every input."
 	@echo ">> Needs a Go<->Rust harness that feeds mutated seal.bin files to the risc0 verifier."
 

@@ -6,7 +6,7 @@
 //
 // NOTE: groth16.Setup here is the INSECURE development setup (toxic waste generated in-memory).
 // Production keys come from the Phase-2 MPC ceremony (gnark mpcsetup) over a Phase-1 SRS (Filecoin
-// Powers-of-Tau) - see the ceremony section of STARK_to_SNARK_BLS12_381_plan.md. The proving/
+// Powers-of-Tau) - see go/cmd/ceremony. The proving/
 // verifying logic exercised here is identical; only the keys differ (toxic waste vs ceremony).
 //
 // Usage:  go run ./cmd/provee2e            (NQ=50, full; heavy - minutes + GBs)
