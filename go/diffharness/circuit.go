@@ -12,19 +12,30 @@ import (
 	"github.com/consensys/gnark/frontend"
 	fcs "github.com/consensys/gnark/frontend/cs"
 	"github.com/consensys/gnark/frontend/cs/r1cs"
+	"github.com/consensys/gnark/frontend/cs/scs"
 
 	"github.com/pitcon/stark-to-snark-bls/go/stark"
 )
 
-// CircuitOracle decides seals with the compiled production R1CS (stark.ReceiptTemplate(50), the
-// constraint system the ceremony keys), not with gnark's test engine.
+// CircuitOracle decides seals with a compiled production constraint system (stark.ReceiptTemplate(50)),
+// not with gnark's test engine: the R1CS that Groth16 keys, or the sparse system that PLONK keys.
 type CircuitOracle struct {
 	ccs constraint.ConstraintSystem
 }
 
-// NewCircuitOracle compiles the production circuit (under a minute).
+// NewCircuitOracle compiles the production circuit as R1CS, the Groth16 form (under a minute).
 func NewCircuitOracle() (*CircuitOracle, error) {
-	ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), r1cs.NewBuilder, stark.ReceiptTemplate(nQueries))
+	return newCircuitOracle(r1cs.NewBuilder)
+}
+
+// NewPlonkCircuitOracle compiles the production circuit as a sparse constraint system, the PLONK form.
+// It is compiled from the same template by a different gnark builder, so it is checked on its own.
+func NewPlonkCircuitOracle() (*CircuitOracle, error) {
+	return newCircuitOracle(scs.NewBuilder)
+}
+
+func newCircuitOracle(b frontend.NewBuilder) (*CircuitOracle, error) {
+	ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), b, stark.ReceiptTemplate(nQueries))
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +46,7 @@ func NewCircuitOracle() (*CircuitOracle, error) {
 type Publics struct{ ControlRootLow, ControlRootHigh, ClaimDigestLow, ClaimDigestHigh, ControlID *big.Int }
 
 // StatementPublics converts a statement to the circuit's public inputs the way a relying party
-// does (docs/PROOF_FORMAT.md): control root and claim digest by risc0 split_digest, the control id by
+// does: control root and claim digest by risc0 split_digest, the control id by
 // digest_to_fr, which rejects a digest whose little-endian value is >= r. Without that check a
 // different 32-byte control id (v + r) would reduce to the same public input.
 func StatementPublics(st Statement) (*Publics, error) {
@@ -112,7 +123,7 @@ func commitmentStandIn() solver.Option {
 
 // Decide returns the circuit's verdict on one seal and statement: the statement is converted to
 // public inputs as a relying party does (StatementPublics), the seal is mapped to a witness exactly as
-// the prover does (stark.AssignReceipt), and the R1CS is solved with honest hints. Accept means the
+// the prover does (stark.AssignReceipt), and the constraint system is solved with honest hints. Accept means the
 // circuit has a satisfying witness for this seal and statement.
 func (o *CircuitOracle) Decide(seal []uint32, st Statement) (v Verdict) {
 	defer func() {

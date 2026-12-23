@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// Divergence is a pinned, explained difference between the circuit's and RISC0's accept sets
-// (the machine-readable twin of SOUNDNESS.md "Accepted divergences"). None of the current entries
+// Divergence is a pinned, explained difference between the circuit's and RISC0's accept sets.
+// None of the current entries
 // can be exercised by the corpus; Why says why. The differ therefore tolerates no divergence at
 // all. An exercisable entry would need its cases, the per-oracle expected verdicts and an anti-rot
 // check (fail if it stops diverging) added to Diff first.
@@ -28,7 +28,7 @@ var Allowlist = []Divergence{
 			"variants"},
 	{ID: "D4", Kind: "circuit stricter (zero E4Inv divisor is unsatisfiable, RISC0 computes 0)",
 		Why: "not exercisable by seal mutation: needs a query point where a DEEP/FRI divisor vanishes, " +
-			"which the transcript does not let a seal choose; audit-only (SOUNDNESS.md)"},
+			"which the transcript does not let a seal choose; checked by audit only"},
 }
 
 // Row is the differ's result for one case.

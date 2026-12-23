@@ -6,8 +6,8 @@
 # new seal (new trace, query positions, openings) for the same claim. The test itself verifies each
 # receipt with RISC0 before writing it.
 #
-# Never builds in the fork clone: it copies the clone's checked-out tree (which must be exactly the
-# pinned commit, with no tracked changes) and builds the copy with its own cargo target dir.
+# Never builds in the fork clone: it exports the tracked files of the pinned commit (the clone must be
+# exactly there, with no tracked changes) and builds the copy with its own cargo target dir.
 #
 # Usage: tools/gen_extra_seals.sh N OUTDIR      (several minutes of CPU per seal)
 # Writes OUTDIR/seal_<i>.bin and OUTDIR/extra.json (file, sha256, claim digest per seal).
@@ -30,9 +30,10 @@ if [ -n "$(git -C "$CLONE" status --porcelain --untracked-files=no)" ]; then
 	exit 1
 fi
 
-echo ">> copying $CLONE (at $TAG_COMMIT) to $WORK/risc0"
-mkdir -p "$WORK"
-rsync -a --delete --exclude /target --exclude /.git --exclude /.claude "$CLONE"/ "$WORK/risc0/"
+echo ">> copying the tracked files of $CLONE (at $TAG_COMMIT) to $WORK/risc0"
+rm -rf "$WORK/risc0"
+mkdir -p "$WORK/risc0"
+git -C "$CLONE" archive "$TAG_COMMIT" | tar -x -C "$WORK/risc0"
 mkdir -p "$OUT"
 
 entries=()

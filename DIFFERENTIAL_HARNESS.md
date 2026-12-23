@@ -5,10 +5,9 @@ mutation testing and six extra valid seals (Phase 3), one of them from a run wit
 Open: seals from other guest programs (Phase 3) and a crafted-proof corpus (Phase 4).
 
 The harness is the full **accept/reject differential** between the in-circuit verifier and the
-authoritative RISC0 Rust verifier. ENGINEERING.md §1 sets the correctness target: the circuit must
-*"accept exactly the set of seals the pinned Rust verifier accepts, for the supported verifier
-parameters: nothing more, nothing less."* ENGINEERING.md §8 makes the full differential a release
-blocker. Before the harness, `make diff` only ran hand-picked rejection tests in-circuit; it never ran
+authoritative RISC0 Rust verifier. The correctness target is that the circuit accepts exactly the set
+of seals the pinned Rust verifier accepts, for the supported verifier parameters: nothing more,
+nothing less. Before the harness, `make diff` only ran hand-picked rejection tests in-circuit; it never ran
 RISC0 and never probed the accept side, so it could not find an **accept-superset** bug (a constraint
 that is too loose).
 
@@ -16,7 +15,14 @@ that is too loose).
 
 ```sh
 make diff        # corpus -> circuit oracle -> RISC0 oracle -> differ; about 5 minutes
+make diff-plonk  # the same corpus through the PLONK constraint system; about 10 minutes
 ```
+
+`make diff-plonk` compiles the circuit with gnark's sparse builder, the form the PLONK key is made
+for, and compares it with the committed RISC0 verdicts (`testdata/diffharness/risc0_250.json`). The
+R1CS and the PLONK system come from the same Go code but from different gnark frontends, so each is
+checked. Recorded verdicts: `circuit_250.json` (R1CS, 3,228,905 constraints) and
+`circuit_plonk_250.json` (PLONK, 7,794,851 gates), both 250 cases with no divergence.
 
 `make diff` regenerates `build/diffharness/` (corpus, `circuit.json`, `risc0.json`) and fails on any
 unexplained difference. `make diff-mutants` (after `make diff`, about 45 minutes) runs the mutation
@@ -162,7 +168,7 @@ Two findings:
 ## Divergence allowlist
 
 The differ tolerates no divergence. These are pinned but cannot be exercised by the corpus
-(`Allowlist` in `differ.go`, the twin of SOUNDNESS.md "Accepted divergences"):
+(`Allowlist` in `differ.go`):
 
 - **D1 `is_digest_valid` (accept-superset): closed 2026-11-30.** The seal parser now rejects digests
   >= r and field words >= P, as RISC0 does; the encoding-twin cases check it.
@@ -184,8 +190,8 @@ absent from RISC0's `fri_verify`; `hashfn` is receipt metadata, not part of the 
   one of them. Other guest programs are still open (Phase 3).
 - **Honest-hint solving.** The circuit oracle asks whether the honest prover finds a satisfying
   witness. Whether a dishonest prover could satisfy the R1CS for a seal RISC0 rejects (free or
-  forgeable hints) is the subject of the R1CS under-constraint audit (SOUNDNESS.md §11), not of this
-  harness.
+  forgeable hints) is the subject of a separate under-constraint audit of the constraint system, not
+  of this harness.
 - **Sampling.** Every surface has near-misses, but not every word: the harness is empirical, not a
   proof of equivalence.
 - **Near-misses only.** Seal mutations cannot reach the algebraic checks (see mutation testing);

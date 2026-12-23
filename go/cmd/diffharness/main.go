@@ -81,6 +81,7 @@ func circuit(args []string) error {
 	fs := flag.NewFlagSet("circuit", flag.ExitOnError)
 	dir := fs.String("corpus", "", "corpus directory")
 	out := fs.String("out", "", "verdict file to write")
+	format := fs.String("format", "groth16", "constraint system: groth16 (R1CS) or plonk (sparse)")
 	fs.Parse(args)
 	if *dir == "" || *out == "" {
 		return fmt.Errorf("circuit needs -corpus and -out")
@@ -91,14 +92,25 @@ func circuit(args []string) error {
 		return err
 	}
 	t0 := time.Now()
-	o, err := diffharness.NewCircuitOracle()
+	var o *diffharness.CircuitOracle
+	var form string
+	switch *format {
+	case "groth16":
+		o, err = diffharness.NewCircuitOracle()
+		form = "R1CS"
+	case "plonk":
+		o, err = diffharness.NewPlonkCircuitOracle()
+		form = "sparse constraint system (PLONK)"
+	default:
+		return fmt.Errorf("unknown -format %q", *format)
+	}
 	if err != nil {
 		return err
 	}
 	fmt.Printf("compiled %d constraints in %s\n", o.NbConstraints(), time.Since(t0).Round(time.Second))
 	vf := &diffharness.VerdictFile{
 		Version: diffharness.ManifestVersion,
-		Oracle:  "circuit: go/stark ReceiptTemplate(50), compiled R1CS, honest-hint solve",
+		Oracle:  "circuit: go/stark ReceiptTemplate(50), compiled " + form + ", honest-hint solve",
 		Provenance: map[string]string{
 			"nb_constraints": strconv.Itoa(o.NbConstraints()),
 			"claim_digest":   m.ClaimDigest,
