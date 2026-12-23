@@ -79,8 +79,10 @@ batching.
 
 ## What the checks cover
 
-- The circuit is the one the R1CS under-constraint audit, the 250-case comparison with RISC0 and the mutation run
-  examined. Those ran on its R1CS form; PLONK compiles the same gadgets with gnark's other frontend.
+- The circuit is the one the under-constraint audit, the 250-case comparison with RISC0 and the mutation run
+  examined. PLONK compiles the same gadgets with gnark's other frontend, so the 250-case comparison was also run
+  on this form (7,794,851 gates): the same 7 accepted and 243 rejected seals as RISC0, no divergence (branch
+  `differential-harness-small-circuit`, `make diff-plonk`). The audit and the mutation run used the R1CS form.
 - `go/plonkbls` tests: a small circuit with one commitment, every changed byte of key, proof and public inputs
   refused, a false statement cannot be proven, hostile counts, wrong parameter files refused, setup deterministic.
 - `rust/plonk-bls-verify` tests: two real receipts under the pinned key, the public inputs computed from RISC0's
