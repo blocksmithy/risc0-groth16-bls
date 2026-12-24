@@ -8,8 +8,11 @@
 //! public inputs depend on the statement only.
 
 use plonk_bls_verify::{
-    parse_proof, parse_public, parse_vk, verify_portable, verify_receipt, Error, Statement,
+    parse_proof, parse_public, parse_vk, receipt_claim_ok_digest, verify_portable, verify_receipt,
+    Error, Statement,
+    ALLOWED_CONTROL_ROOT_V3_2_0, BLS_IDENTITY_CONTROL_ID_V3_2_0, PINNED_VK_SHA256,
 };
+use sha2::{Digest, Sha256};
 
 const VK: &[u8] = include_bytes!("../../../go/plonkbls/vk.portable.bin");
 const PROOF: &[u8] = include_bytes!("../testdata/proof.portable.bin");
@@ -58,6 +61,28 @@ fn split_matches_the_provers_public_inputs() {
     assert_eq!(PUBLIC.len(), 168);
     assert_eq!(PUBLIC_200.len(), 168);
     assert_ne!(PUBLIC, PUBLIC_200);
+}
+
+/// The exported v3.2.0 constants are the fork's `control_id.rs` values, the constructor gives both
+/// committed known-answer public files byte for byte, and the pinned key hash is the hash of the key
+/// these tests use.
+#[test]
+fn v3_2_0_constructor_reproduces_the_known_answers() {
+    assert_eq!(ALLOWED_CONTROL_ROOT_V3_2_0, base().control_root);
+    assert_eq!(BLS_IDENTITY_CONTROL_ID_V3_2_0, base().control_id);
+    for (s, file) in [(base(), PUBLIC), (journal_200(), PUBLIC_200)] {
+        let made = Statement::risc0_v3_2_0(s.claim_digest);
+        assert_eq!(made, s);
+        let mut bytes = vec![0, 0, 0, 5, 0, 0, 0, 1];
+        for x in made.public_inputs().unwrap() {
+            let mut b = x.to_bytes();
+            b.reverse();
+            bytes.extend_from_slice(&b);
+        }
+        assert_eq!(bytes, file);
+    }
+    let sha: [u8; 32] = Sha256::digest(VK).into();
+    assert_eq!(sha, PINNED_VK_SHA256);
 }
 
 #[test]
@@ -192,4 +217,85 @@ fn rejects_unsound_key_parameters() {
     }
     assert!(refused(with(16, &u32::MAX.to_be_bytes())), "more public inputs than rows");
     assert!(refused(with(0, b"BLSPLNK2")), "another format version");
+}
+
+/// The image ID of the fork's `multi_test` guest at risc0 v3.2.0 (`MULTI_TEST_ID`), which made both
+/// seals.
+const MULTI_TEST_ID: &str = "32889299d08c20465e62ebcf1f5480d1c2bb0c4e327f1e9bfd76f040896e0101";
+
+/// `receipt_claim_ok_digest` gives the claim digests RISC0 printed for the two seals: the base seal
+/// (empty journal) and the fork's journal fixture (the 200 bytes 1, 2, ..., 200).
+#[test]
+fn claim_digest_matches_risc0() {
+    let image_id = hex32(MULTI_TEST_ID);
+    let journal: Vec<u8> = (1..=200).collect();
+    assert_eq!(receipt_claim_ok_digest(image_id, &[]), base().claim_digest);
+    assert_eq!(receipt_claim_ok_digest(image_id, &journal), journal_200().claim_digest);
+    assert_eq!(Statement::risc0_v3_2_0_ok(image_id, &[]), base());
+    assert_eq!(Statement::risc0_v3_2_0_ok(image_id, &journal), journal_200());
+    assert_eq!(verify_receipt(VK, PROOF, &Statement::risc0_v3_2_0_ok(image_id, &[])), Ok(()));
+    assert_eq!(verify_receipt(VK, PROOF_200, &Statement::risc0_v3_2_0_ok(image_id, &journal)), Ok(()));
+    let mut shorter = journal.clone();
+    shorter.pop();
+    assert!(verify_receipt(VK, PROOF_200, &Statement::risc0_v3_2_0_ok(image_id, &shorter)).is_err());
+    let mut other_id = image_id;
+    other_id[31] ^= 0x80;
+    assert!(verify_receipt(VK, PROOF_200, &Statement::risc0_v3_2_0_ok(other_id, &journal)).is_err());
+}
+
+/// A statement made with the v3.2.0 constructor, with its control root or its control ID one bit
+/// off, is refused for the valid proof.
+#[test]
+fn rejects_a_constructed_statement_with_one_bit_of_a_constant_changed() {
+    let made = Statement::risc0_v3_2_0(journal_200().claim_digest);
+    assert_eq!(verify_receipt(VK, PROOF_200, &made), Ok(()));
+    for bit in 0..256 {
+        let mut root = made;
+        root.control_root[bit / 8] ^= 1 << (bit % 8);
+        assert_eq!(verify_receipt(VK, PROOF_200, &root), Err(Error::AlgebraicRelation), "root bit {bit}");
+        let mut id = made;
+        id.control_id[bit / 8] ^= 1 << (bit % 8);
+        assert!(
+            matches!(verify_receipt(VK, PROOF_200, &id), Err(Error::AlgebraicRelation | Error::BadScalar(_))),
+            "control_id bit {bit}"
+        );
+    }
+}
+
+/// Offsets in the pinned key: S1..S3, then Ql, Qr, Qm, Qo, Qk, nC, one (Qcp, row), [τ]₂.
+const S1: usize = 8 + 8 + 4 + 32 + 32;
+const QL: usize = S1 + 3 * 48;
+const QCP: usize = S1 + 8 * 48 + 4;
+const TAU_G2: usize = QCP + 48 + 8;
+
+fn vk_with(at: usize, v: &[u8]) -> Vec<u8> {
+    let mut b = VK.to_vec();
+    b[at..at + v.len()].copy_from_slice(v);
+    b
+}
+
+/// Compressed encoding of the identity: compression and infinity flags, all else zero.
+fn identity<const N: usize>() -> [u8; N] {
+    let mut p = [0u8; N];
+    p[0] = 0xc0;
+    p
+}
+
+#[test]
+fn rejects_key_points_a_setup_does_not_make() {
+    assert_eq!(TAU_G2 + 96, VK.len());
+    let degenerate = |b: &[u8]| matches!(parse_vk(b), Err(Error::DegenerateKey(_)));
+    for at in [S1, S1 + 48, S1 + 96, QCP] {
+        assert!(degenerate(&vk_with(at, &identity::<48>())), "identity at {at}");
+    }
+    assert!(degenerate(&vk_with(TAU_G2, &identity::<96>())));
+    let one = bls12_381::G2Affine::generator();
+    assert!(degenerate(&vk_with(TAU_G2, &one.to_compressed())));
+    assert!(degenerate(&vk_with(TAU_G2, &(-one).to_compressed())));
+    // A zero gate selector is a legitimate circuit: the key parses and the proof fails.
+    for at in (0..5).map(|i| QL + 48 * i) {
+        let vk = vk_with(at, &identity::<48>());
+        assert!(parse_vk(&vk).is_ok(), "selector at {at}");
+        assert!(verify_portable(&vk, PROOF, PUBLIC).is_err(), "selector at {at}");
+    }
 }

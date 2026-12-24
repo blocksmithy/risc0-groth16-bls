@@ -53,3 +53,69 @@ fn rejects_wrong_public() {
         "a wrong public input must fail the pairing (public binding is real)"
     );
 }
+
+/// Offsets of the key points in `testdata/vk.portable.bin` (seven K points, one commitment).
+const ALPHA: usize = 0;
+const BETA: usize = 48;
+const GAMMA: usize = 144;
+const DELTA: usize = 240;
+const K0: usize = 340;
+const PEDERSEN_G: usize = 680;
+const PEDERSEN_GSIGMANEG: usize = 776;
+
+/// Compressed encoding of the identity: compression and infinity flags, all else zero.
+fn with_identity(at: usize, len: usize) -> Vec<u8> {
+    let mut vk = VK.to_vec();
+    vk[at..at + len].fill(0);
+    vk[at] = 0xc0;
+    vk
+}
+
+#[test]
+fn rejects_a_commitment_key_at_the_identity() {
+    let mut vk = with_identity(PEDERSEN_G, 96);
+    vk[PEDERSEN_GSIGMANEG..PEDERSEN_GSIGMANEG + 96].fill(0);
+    vk[PEDERSEN_GSIGMANEG] = 0xc0;
+    assert!(matches!(parse_vk(&vk), Err(Error::DegenerateKey(_))));
+    for at in [PEDERSEN_G, PEDERSEN_GSIGMANEG] {
+        assert!(matches!(parse_vk(&with_identity(at, 96)), Err(Error::DegenerateKey(_))));
+    }
+}
+
+#[test]
+fn rejects_key_points_at_the_identity() {
+    let mut cases = vec![(ALPHA, 48), (BETA, 96), (GAMMA, 96), (DELTA, 96)];
+    cases.extend((0..7).map(|i| (K0 + 48 * i, 48)));
+    for (at, len) in cases {
+        assert!(
+            matches!(parse_vk(&with_identity(at, len)), Err(Error::DegenerateKey(_))),
+            "identity at offset {at}"
+        );
+    }
+}
+
+#[test]
+fn rejects_dependent_commitment_key_points() {
+    let g = VK[PEDERSEN_G..PEDERSEN_G + 96].to_vec();
+    let mut same = VK.to_vec();
+    same[PEDERSEN_GSIGMANEG..PEDERSEN_GSIGMANEG + 96].copy_from_slice(&g);
+    assert!(matches!(parse_vk(&same), Err(Error::DegenerateKey(_))));
+    // The sign flag (0x20) of the compressed encoding negates the point.
+    let mut negated = same;
+    negated[PEDERSEN_GSIGMANEG] ^= 0x20;
+    assert!(matches!(parse_vk(&negated), Err(Error::DegenerateKey(_))));
+}
+
+/// The key's fields are public; `verify` refuses a key built around the parser the same way.
+#[test]
+fn verify_refuses_a_hand_built_degenerate_key() {
+    let proof = parse_proof(PROOF).unwrap();
+    let public = parse_public(PUBLIC).unwrap();
+    let mut vk = parse_vk(VK).unwrap();
+    vk.commitment_keys[0].g = bls12_381::G2Affine::identity();
+    vk.commitment_keys[0].g_sigma_neg = bls12_381::G2Affine::identity();
+    assert!(matches!(verify(&vk, &proof, &public), Err(Error::DegenerateKey(_))));
+    let mut vk = parse_vk(VK).unwrap();
+    vk.ic[3] = bls12_381::G1Affine::identity();
+    assert!(matches!(verify(&vk, &proof, &public), Err(Error::DegenerateKey(_))));
+}
