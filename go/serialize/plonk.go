@@ -102,8 +102,28 @@ func DecodePlonkVK(data []byte) (*plonkbls.VerifyingKey, error) {
 	if !vk.Generator.Equal(&domain.Generator) || !vk.CosetShift.Equal(&domain.FrMultiplicativeGen) {
 		return nil, errors.New("plonk vk: unexpected domain generator or coset shift")
 	}
-	vk.SizeInv = domain.CardinalityInv
 	_, _, g1, g2 := curve.Generators()
+	// Points a real setup does not put at the identity, as in the Rust verifier: S1..S3 commit to
+	// the wiring permutation, whose values on the domain are nonzero; each Qcp commits to a selector
+	// that is 1 on its commitment row; [τ]₂ at the identity or at ±[1]₂ (τ = ±1) leaves the KZG
+	// openings without a secret point. Ql, Qr, Qm, Qo and Qk may be the identity, as they are for
+	// a circuit in which that selector is zero.
+	for i := range vk.S {
+		if vk.S[i].IsInfinity() {
+			return nil, fmt.Errorf("plonk vk: S%d is the identity", i+1)
+		}
+	}
+	for i := range vk.Qcp {
+		if vk.Qcp[i].IsInfinity() {
+			return nil, fmt.Errorf("plonk vk: Qcp[%d] is the identity", i)
+		}
+	}
+	var negG2 curve.G2Affine
+	negG2.Neg(&g2)
+	if tau2.IsInfinity() || tau2.Equal(&g2) || tau2.Equal(&negG2) {
+		return nil, errors.New("plonk vk: [tau]_2 is the identity or ±[1]_2")
+	}
+	vk.SizeInv = domain.CardinalityInv
 	vk.Kzg.G1 = g1
 	vk.Kzg.G2 = [2]curve.G2Affine{g2, tau2}
 	vk.Kzg.Lines[0] = curve.PrecomputeLines(g2)
