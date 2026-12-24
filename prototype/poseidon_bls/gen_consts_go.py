@@ -2,7 +2,7 @@
 """Generate go/hash/poseidon_bls/consts.go from the vendored canonical hadeshash
 reference (poseidonperm_x5_255_3.sage) — the Go twin of gen_consts_rs.py, so the
 in-circuit hash and the risc0 poseidon_bls suite share identical constants."""
-import os, re, sys
+import ast, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SAGE = os.path.join(HERE, "reference_x5_255_3.sage")
@@ -17,8 +17,8 @@ t   = int(re.search(r"^t = (\d+)", src, re.M).group(1))
 BLS_FR = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001
 assert prime == BLS_FR and (t, R_F, R_P) == (3, 8, 57)
 
-rc  = [int(x, 16) for x in eval(re.search(r"round_constants = (\[[^\]]*\])", src).group(1))]
-mds = [int(x, 16) for row in eval(re.search(r"MDS_matrix = (\[\[.*?\]\])", src, re.S).group(1)) for x in row]
+rc  = [int(x, 16) for x in ast.literal_eval(re.search(r"round_constants = (\[[^\]]*\])", src).group(1))]
+mds = [int(x, 16) for row in ast.literal_eval(re.search(r"MDS_matrix = (\[\[.*?\]\])", src, re.S).group(1)) for x in row]
 assert len(rc) == (R_F + R_P) * t == 195 and len(mds) == t * t == 9
 
 def arr(name, vals):

@@ -3,7 +3,7 @@
 validated poseidon_bls hash, to test the in-circuit MerkleVerify. Mirrors risc0
 verify/merkle.rs conventions: leaf = hash_elem_slice(col_size elems), tree folds bottom-up
 via hash_pair, verify checks leaf-up against the top row (top_size = 2^top_layer)."""
-import os, re, json
+import ast, os, re, json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SAGE = os.path.join(HERE, "..", "poseidon_bls", "reference_x5_255_3.sage")
@@ -13,8 +13,8 @@ src = open(SAGE).read()
 PRIME = int(re.search(r"prime = (0x[0-9a-fA-F]+)", src).group(1), 16)
 P_BB = 2013265921
 t, R_F, R_P = 3, 8, 57
-rc = [int(x, 16) for x in eval(re.search(r"round_constants = (\[[^\]]*\])", src).group(1))]
-MDS = [[int(x, 16) for x in row] for row in eval(re.search(r"MDS_matrix = (\[\[.*?\]\])", src, re.S).group(1))]
+rc = [int(x, 16) for x in ast.literal_eval(re.search(r"round_constants = (\[[^\]]*\])", src).group(1))]
+MDS = [[int(x, 16) for x in row] for row in ast.literal_eval(re.search(r"MDS_matrix = (\[\[.*?\]\])", src, re.S).group(1))]
 
 def sbox(x): x2 = x*x % PRIME; x4 = x2*x2 % PRIME; return x4*x % PRIME
 def mm(s): return [sum(MDS[i][j]*s[j] for j in range(t)) % PRIME for i in range(t)]

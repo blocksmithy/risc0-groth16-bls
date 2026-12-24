@@ -3,7 +3,7 @@
 reference (poseidonperm_x5_255_3.sage). Mirrors poseidon_254/consts.rs format:
 decimal-string constants parsed by Fr::from_str_vartime, generator 7, little-endian.
 Reproducible: same input -> same output. No sage required."""
-import os, re, sys
+import ast, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SAGE = os.path.join(HERE, "reference_x5_255_3.sage")
@@ -19,8 +19,8 @@ BLS_FR = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001
 assert prime == BLS_FR, "reference prime is not BLS12-381 Fr"
 assert (t, R_F, R_P) == (3, 8, 57), (t, R_F, R_P)
 
-rc  = [int(x, 16) for x in eval(re.search(r"round_constants = (\[[^\]]*\])", src).group(1))]
-mds = [int(x, 16) for row in eval(re.search(r"MDS_matrix = (\[\[.*?\]\])", src, re.S).group(1)) for x in row]
+rc  = [int(x, 16) for x in ast.literal_eval(re.search(r"round_constants = (\[[^\]]*\])", src).group(1))]
+mds = [int(x, 16) for row in ast.literal_eval(re.search(r"MDS_matrix = (\[\[.*?\]\])", src, re.S).group(1)) for x in row]
 assert len(rc) == (R_F + R_P) * t == 195
 assert len(mds) == t * t == 9
 
