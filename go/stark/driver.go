@@ -78,8 +78,8 @@ func VerifyValidity(api frontend.API, f *bb.Field, w *SealPrefixVars) *ValidityS
 	// tables, back_one = ROU_REV[18], and the (3z)^(2^18) check factor are all po2=18 constants.
 	// RISC0 reads po2 from globals[32] via to_u32_words (the raw Montgomery word = 18,
 	// read_slice_with_po2); the parser holds its canonical field value, so a po2=18 receipt must
-	// have globals[32] == decode(18). Reject any other po2. (The claim binding additionally commits
-	// SystemState.po2 to the public input.)
+	// have globals[32] == decode(18). Reject any other po2. This assertion is what fixes po2: the
+	// public inputs do not carry it, and risc0's SystemState (pc, merkle_root) has no po2 field.
 	api.AssertIsEqual(w.Globals[len(w.Globals)-1], decodeMont(18))
 
 	tr := NewTranscript()
@@ -191,10 +191,12 @@ func VerifyFRIPhase(api frontend.API, f *bb.Field, vs *ValidityState, prefix *Se
 }
 
 // VerifyReceipt is the full in-circuit verifier: the validity spine (D2 transcript + F1/F2 ingest +
-// V1 validity), the FRI phase, and the claim/control public-input binding. It is satisfiable exactly
-// when the RISC0 Rust verifier accepts the identity_bls seal these witness values were parsed from
-// AND the seal's claim digest equals the public (claimLo, claimHi). The seal-emitted control root
-// and program control_id are bound to compile-time constants (BindClaim).
+// V1 validity), the FRI phase, and the claim/control public-input binding. With all 50 queries it
+// is satisfiable when the seal these witness values were parsed from passes the RISC0 Rust
+// verifier's seal checks and its control root, claim digest and program control_id equal the five
+// public inputs (BindClaim). The circuit does not compare the control root and the control_id with
+// ALLOWED_CONTROL_ROOT and BLS_IDENTITY_CONTROL_ID: the verifier of the proof checks public inputs
+// [0], [1] and [4] against them, as RISC0's verify_integrity does.
 func VerifyReceipt(api frontend.API, f *bb.Field, prefix *SealPrefixVars, queries []QueryVars,
 	controlRootLow, controlRootHigh, claimDigestLow, claimDigestHigh, controlID frontend.Variable) {
 	vs := VerifyValidity(api, f, prefix)

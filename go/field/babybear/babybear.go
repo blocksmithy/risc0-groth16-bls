@@ -296,6 +296,10 @@ func (e *Field) AssertElemEq(a, b *Elem) { e.f.AssertIsEqual(a, b) }
 // WITHOUT re-checking canonicality. Use this only for values whose `v < p` is already constrained
 // elsewhere — e.g. sponge `RandomElem` outputs, which the divmod binding pins to `r ≤ p-1`. For
 // untrusted seal-read elements use IngestElem (which also performs the F1 canonicality check).
+//
+// Precondition: v < p is constrained by the caller. The 31-bit decomposition bounds v by 2^31, not by p;
+// for p ≤ v < 2^31 the emulated element would equal v - p while the native wire holds v, and the
+// native and emulated paths would see different values.
 func (e *Field) FromCanonicalNative(v frontend.Variable) *Elem {
 	return e.f.FromBits(e.api.ToBinary(v, 31)...)
 }

@@ -70,14 +70,22 @@ extension are used for the FRI/DEEP arithmetic only.
   on-chain.
 - **Native (Rust):** `rust/groth16-bls-verify` verifies the resulting Groth16 proof in the portable wire
   format - the same check an on-chain verifier performs, runnable off-chain. Call `verify_receipt` with
-  the key, control root, claim digest and control ID you expect. `verify_portable` checks the proof
-  only, not what it proves. `rust/plonk-bls-verify` does the same for PLONK proofs, with the same two
-  entry points; there the expected values go in a `Statement`.
+  your pinned key and `Statement::risc0_v3_2_0_ok(image_id, journal)`, which fills in the risc0 v3.2.0
+  control root and control ID and computes the claim digest of a successful run. The library function
+  `verify_portable` checks the proof against the public inputs it is given, not what they say. The
+  `verify_portable` command takes the claim digest it expects as its fourth argument.
+  `rust/plonk-bls-verify` does the same for PLONK proofs, with the same entry points and the pinned
+  key's SHA-256 as `PINNED_VK_SHA256`.
+- **Go:** `groth16bls verify --claim-digest HEX --proof FILE` checks a proof against the same statement
+  and prints it with the SHA-256 of the verifying key used. The key is `--vk FILE` or the active
+  key-set; with `--format plonk` it defaults to the pinned PLONK key.
 
 ## Keys
 
 The verifying key is committed (`go/keys/<key-set>/vk.bin`, 976 bytes), so **verification needs nothing
-extra** - an on-chain verifier and the native Rust verifier already have everything.
+extra** - an on-chain verifier and the native Rust verifier already have everything. `prove` also writes
+`vk.portable.bin` next to the proof, the key that made it; a relying party verifies against the key it
+has pinned, not against that copy.
 
 For **proving**, `groth16bls` ships with a key manifest and fetches the large proving key on first use:
 

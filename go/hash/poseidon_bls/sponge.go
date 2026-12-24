@@ -124,6 +124,11 @@ func HashPair(api frontend.API, a, b frontend.Variable) frontend.Variable {
 // base p (filling cells[1] then cells[2]); once 16 elements (idx==3) are absorbed it permutes
 // and zeroes the rate cells; a final partial block is permuted. Returns cells[0]. Mirrors
 // risc0 poseidon_bls/mod.rs `unpadded_hash`. Stateless.
+//
+// Precondition: the caller has constrained every element to [0,p), for example with IngestElem or
+// because it is a transcript draw. HashElemSlice does not check it. With an element of p or more
+// the base-p packing carries into the next element's digit, and two different slices, such as
+// (a+p, b) and (a, b+1), pack to the same cell.
 func HashElemSlice(api frontend.API, elems []frontend.Variable) frontend.Variable {
 	p := babyBearModulus
 	cells := [Cells]frontend.Variable{0, 0, 0}

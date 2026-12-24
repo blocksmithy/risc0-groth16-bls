@@ -27,9 +27,10 @@ type QueryWit struct {
 	Fri2Path  [3]frontend.Variable
 }
 
-// ReceiptCircuit is the full top-level verifier circuit. The two public inputs are the claim digest
-// halves; everything else is private witness (the parsed seal). Queries is allocated to the number
-// of query openings to verify (50 for a complete verification).
+// ReceiptCircuit is the full top-level verifier circuit. Its five public inputs are the control root
+// halves, the claim digest halves and the control ID (see claim.go/BindClaim); everything else is
+// private witness (the parsed seal). Queries is allocated to the number of query openings to
+// verify. The production circuit, and every key made for it, has 50: all FRI queries of the seal.
 type ReceiptCircuit struct {
 	Globals  [33]frontend.Variable
 	CodeTop  [32]frontend.Variable
@@ -82,6 +83,9 @@ func (c *ReceiptCircuit) Define(api frontend.API) error {
 }
 
 // ReceiptTemplate returns an empty circuit shaped for nq queries - used as the Compile template.
+// The production circuit is ReceiptTemplate(50). A smaller nq verifies part of the queries and
+// gives a circuit that is not sound; it serves tests and smoke runs. The count is a shape
+// parameter: it adds no constraint of its own.
 func ReceiptTemplate(nq int) *ReceiptCircuit {
 	return &ReceiptCircuit{Queries: make([]QueryWit, nq)}
 }

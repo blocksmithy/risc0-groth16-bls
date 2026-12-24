@@ -136,19 +136,28 @@ manual steps between `prove` and a checkable proof.
 
 ## Verifying the proof elsewhere
 
-The receipt's seal is the portable-v2 proof; the same bytes verify two other ways:
+The receipt's seal is the portable-v2 proof; the same bytes verify two other ways. Either way the
+verifier states what it expects the proof to prove: the claim digest of the receipt, computed from the
+image ID and the journal, together with the risc0 v3.2.0 control root and control ID. A proof checked
+against a file of public inputs that came with it shows that some statement holds, not which one.
 
 - **On-chain.** A smart contract checks the proof with the chain's BLS12-381 pairing operations.
-  The proof, public inputs, and verifying key are the `proof.portable.bin` / `public.portable.bin` /
-  `vk.portable.bin` byte layout described in [PUBLIC_INPUTS.md](PUBLIC_INPUTS.md).
-- **Native Rust, standalone.** Run the `groth16bls` prover directly on an `identity_bls` seal to emit
-  those three files, then check them with this repo's verifier:
+  The proof and verifying key are the `proof.portable.bin` / `vk.portable.bin` byte layout described
+  in [PUBLIC_INPUTS.md](PUBLIC_INPUTS.md). The contract fixes public inputs 0, 1 and 4 to the v3.2.0
+  constants and computes inputs 2 and 3 from `ReceiptClaim::ok(image_id, journal).digest()`.
+- **Native Rust, standalone.** In a program, call
+  `verify_receipt(vk, proof, &Statement::risc0_v3_2_0_ok(image_id, journal))` from
+  `rust/groth16-bls-verify`. From the command line, run the `groth16bls` prover directly on an
+  `identity_bls` seal to emit the portable files, then check them against the claim digest:
 
   ```sh
   groth16bls prove --seal seal.bin --out .
   cargo run -p groth16-bls-verify --bin verify_portable --release -- \
-    vk.portable.bin proof.portable.bin public.portable.bin
+    vk.portable.bin proof.portable.bin public.portable.bin CLAIM_DIGEST_HEX
   ```
+
+  `vk.portable.bin` in the prover's output is the key that made the proof. A relying party uses
+  the verifying key it has pinned, not the copy that came with the proof.
 
 ## Notes
 
