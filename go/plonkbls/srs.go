@@ -27,8 +27,7 @@ import (
 
 // FilecoinTauG2 is [τ]₂ of the Filecoin phase 1 (challenge_19), compressed. It identifies the
 // parameters completely: with [τ]₂ fixed, ReadCommons' pairing check leaves one possible value for
-// every G1 power. Checked on 2026-12-17 against a copy prepared independently of ours, Midnight's
-// bls_filecoin_2p19 (2024-11-29): the same [τ]₂ and the same [τ¹..τ⁷]₁.
+// every G1 power.
 const FilecoinTauG2 = "b16010f1b3d33aa5f3f608c385400979ed36dc3fab53d3626f519c74d7e1ebef62c9ad35796404ce2fc3ebb42167b5a1" +
 	"050ac27c3527072b81af0fa9a683e226da79275f2985c9e89a0db969b76e0b6be94fee874c48586737ad5588cf1e1041"
 

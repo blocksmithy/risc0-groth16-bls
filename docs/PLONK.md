@@ -27,8 +27,7 @@ Filecoin ceremony (`challenge_19`), the same source as phase 1 of our Groth16 ce
 assumption. `setup` reads them from a sealed phase-1 file in gnark's `SrsCommons` format (`commons.bin`, power 23,
 sha256 `19ad059f0bc70ef0b9d9861bb6fd5d9a1491d8bf6ac285b4d5764ecdb12c169a`). It does not trust the file:
 
-- `[τ]₂` must be the pinned Filecoin value (`plonkbls.FilecoinTauG2`). It was compared on 2026-12-17 with
-  Midnight's independently prepared `bls_filecoin_2p19`: the same `[τ]₂` and the same `[τ¹..τ⁷]₁`.
+- `[τ]₂` must be the pinned Filecoin value (`plonkbls.FilecoinTauG2`).
 - A pairing check shows that the G1 points are the powers of that τ, so `[τ]₂` determines all of them.
 - Every point is checked to be on the curve and in the subgroup; the Lagrange form is checked against the powers.
 
