@@ -1,10 +1,13 @@
 # Makefile - keep these green at all times.
-# The Go module lives under ./go; targets cd there. GOTOOLCHAIN=auto picks Go 1.25.7 for gnark.
+# The Go module lives under ./go; targets cd there. go/go.mod asks for go 1.26.8 with toolchain go1.27.4;
+# GOTOOLCHAIN=auto fetches that toolchain when the installed Go is older.
 
 GO      := GOTOOLCHAIN=auto go
 GODIR   := go
 
-.PHONY: build lint test test-negative kat kat-regen deep-tables diff diff-risc0 diff-plonk diff-mutants verify-constants constraints-report prove-e2e groth16bls groth16bls-gpu install-groth16bls all
+.PHONY: all build lint test test-negative kat kat-regen deep-tables diff diff-risc0 diff-plonk diff-mutants \
+	verify-constants constraints-report circuit-id circuit-freeze-check prove-e2e pipeline-e2e pipeline-e2e-plonk \
+	groth16bls groth16bls-gpu install-groth16bls ceremony
 
 # Install prefix for the groth16bls prover binary (RISC0's shrink_wrap_bls finds it on $PATH).
 PREFIX  ?= $(HOME)/.local/bin
@@ -16,8 +19,12 @@ PREFIX  ?= $(HOME)/.local/bin
 # 4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8 (tag v3.2.0-bls.1) leave risc0/circuit, risc0/zkp and
 # control_id.rs unchanged.
 RISC0_CLONE ?= ../risc0-poseidon-bls-3.2.0-dump
-# cargo builds the clone's tests here, never inside the clone (other checkouts read it and must stay clean).
+# cargo builds the clone's tests here, outside the clone, which stays unmodified.
 RISC0_TARGET := $(abspath target/risc0-fork)
+# Logs of the fixture and table dumps, inside the ignored target/ directory of this checkout.
+LOGDIR := $(abspath target/logs)
+KAT_LOG := $(LOGDIR)/kat_regen.log
+DEEP_LOG := $(LOGDIR)/deep_tables.log
 
 # Differential harness work directory (corpus + verdicts; every `make diff` builds it anew).
 DIFF_DIR ?= build/diffharness
@@ -25,7 +32,7 @@ DIFF_DIR ?= build/diffharness
 # (Cargo has no variables), so this is not configurable. A plain checkout of the fork without the dump
 # code; the oracle reads its sources and builds into rust/risc0-seal-oracle/target, never into the clone.
 ORACLE_CLONE := ../risc0-poseidon-bls-3.2.0-ref
-# Extra valid seals for the differential (Phase 3; tools/gen_extra_seals.sh), used if present.
+# Extra valid seals for the differential (tools/gen_extra_seals.sh), used if present.
 EXTRA_SEALS := testdata/identity_bls/extra/extra.json
 
 all: verify-constants build lint test ## default sanity sweep
@@ -35,8 +42,8 @@ build: ## go build ./...
 
 lint: ## go vet (+ golangci-lint if installed)
 	cd $(GODIR) && $(GO) vet ./...
-	@command -v golangci-lint >/dev/null 2>&1 && (cd $(GODIR) && golangci-lint run) \
-		|| echo "note: golangci-lint not installed - vet only"
+	@if command -v golangci-lint >/dev/null 2>&1; then cd $(GODIR) && golangci-lint run; \
+		else echo "note: golangci-lint not installed - vet only"; fi
 
 test: ## unit + circuit solver tests
 	cd $(GODIR) && $(GO) test ./... -count=1
@@ -49,24 +56,26 @@ kat: ## known-answer tests vs pinned RISC0 reference values / real openings
 
 kat-regen: ## ATOMICALLY regenerate seal.bin + all *_real.json from ONE armed RISC0 run
 	@echo ">> dumping fresh seal + trace from the armed identity_bls fixture test..."
+	mkdir -p $(LOGDIR)
 	cd $(RISC0_CLONE) && RUST_LOG=error RISC0_BLS_FIXTURE_DIR=$(abspath testdata/identity_bls) \
 		CARGO_TARGET_DIR=$(RISC0_TARGET) cargo test --locked -p risc0-zkvm --features prove,fixture-dump \
-		dump_identity_bls_fixture -- --nocapture > /tmp/kat_regen.log 2>&1
-	@grep -q 'test result: ok' /tmp/kat_regen.log || (echo "fixture dump FAILED - see /tmp/kat_regen.log" && exit 1)
-	@! grep -q 'set RISC0_BLS_FIXTURE_DIR' /tmp/kat_regen.log || (echo "fixture dump did NOT write seal.bin (RISC0_BLS_FIXTURE_DIR not seen) - see /tmp/kat_regen.log" && exit 1)
-	python3 prototype/transcript/convert_transcript.py /tmp/kat_regen.log
-	python3 prototype/merkle/convert_real_dump.py /tmp/kat_regen.log
-	cd $(GODIR) && $(GO) run ./cmd/genfri /tmp/kat_regen.log
-	python3 prototype/deep/convert_deep.py /tmp/kat_regen.log
+		dump_identity_bls_fixture -- --nocapture > $(KAT_LOG) 2>&1
+	@grep -q 'test result: ok' $(KAT_LOG) || (echo "fixture dump FAILED - see $(KAT_LOG)" && exit 1)
+	@! grep -q 'set RISC0_BLS_FIXTURE_DIR' $(KAT_LOG) || (echo "fixture dump did NOT write seal.bin (RISC0_BLS_FIXTURE_DIR not seen) - see $(KAT_LOG)" && exit 1)
+	python3 prototype/transcript/convert_transcript.py $(KAT_LOG)
+	python3 prototype/merkle/convert_real_dump.py $(KAT_LOG)
+	cd $(GODIR) && $(GO) run ./cmd/genfri $(KAT_LOG)
+	python3 prototype/deep/convert_deep.py $(KAT_LOG)
 	cd $(GODIR) && $(GO) test ./stark/ -run 'Real|FixtureConsistency' -count=1
 	@echo ">> all *_real.json regenerated from one seal; TestFixtureConsistency green"
 
 deep-tables: ## regenerate the STATIC DEEP-ALI tables (taps.json + polyext_def.json) from the risc0 circuit
 	@echo ">> dumping recursion taps + poly_ext DEF (changes only with the circuit version)..."
+	mkdir -p $(LOGDIR)
 	cd $(RISC0_CLONE) && POLYEXT_DUMP_DIR=$(abspath $(GODIR)/stark/testdata) \
-		CARGO_TARGET_DIR=$(RISC0_TARGET) cargo test --locked -p risc0-circuit-recursion dump_polyext_and_taps -- --nocapture > /tmp/deep_tables.log 2>&1
-	@grep -q 'test result: ok' /tmp/deep_tables.log || (echo "table dump FAILED - see /tmp/deep_tables.log" && exit 1)
-	@! grep -q 'set POLYEXT_DUMP_DIR' /tmp/deep_tables.log || (echo "table dump did NOT write (POLYEXT_DUMP_DIR not seen) - see /tmp/deep_tables.log" && exit 1)
+		CARGO_TARGET_DIR=$(RISC0_TARGET) cargo test --locked -p risc0-circuit-recursion dump_polyext_and_taps -- --nocapture > $(DEEP_LOG) 2>&1
+	@grep -q 'test result: ok' $(DEEP_LOG) || (echo "table dump FAILED - see $(DEEP_LOG)" && exit 1)
+	@! grep -q 'set POLYEXT_DUMP_DIR' $(DEEP_LOG) || (echo "table dump did NOT write (POLYEXT_DUMP_DIR not seen) - see $(DEEP_LOG)" && exit 1)
 	cd $(GODIR) && $(GO) test ./stark/ -run 'EvalU|PolyExt|ComputeCheck|FriEvalTaps' -count=1
 	@echo ">> taps.json + polyext_def.json regenerated; DEEP-ALI KATs green"
 
@@ -83,8 +92,6 @@ circuit-id: ## print the frozen-circuit fingerprint (sha256 of the R1CS the cere
 circuit-freeze-check: ## fail if the production circuit drifted from the pinned circuit_id.json (pre-ceremony guard)
 	cd $(GODIR) && $(GO) run ./cmd/groth16bls circuit-id --check ../circuit_id.json
 
-# --- not yet implemented (gated on the STARK driver / full circuit) ---
-
 diff: ## accept/reject differential (DIFFERENTIAL_HARNESS.md): corpus -> circuit oracle -> RISC0 oracle -> differ
 	rm -rf $(DIFF_DIR) && mkdir -p $(DIFF_DIR)
 	cd $(GODIR) && $(GO) run ./cmd/diffharness gen -seal $(abspath testdata/identity_bls/seal.bin) \
@@ -95,7 +102,7 @@ diff: ## accept/reject differential (DIFFERENTIAL_HARNESS.md): corpus -> circuit
 		cd $(GODIR) && $(GO) run ./cmd/diffharness diff -corpus $(abspath $(DIFF_DIR))/corpus \
 			-circuit $(abspath $(DIFF_DIR))/circuit.json -risc0 $(abspath $(DIFF_DIR))/risc0.json; \
 	else \
-		echo ">> ORACLE_CLONE ($(ORACLE_CLONE)) not found: Phase 1 only, circuit vs PREDICTED RISC0 verdicts"; \
+		echo ">> ORACLE_CLONE ($(ORACLE_CLONE)) not found: circuit vs PREDICTED RISC0 verdicts only"; \
 		cd $(GODIR) && $(GO) run ./cmd/diffharness diff -corpus $(abspath $(DIFF_DIR))/corpus \
 			-circuit $(abspath $(DIFF_DIR))/circuit.json; \
 	fi
@@ -119,10 +126,14 @@ diff-mutants: ## mutation testing of the differential: each circuit mutant must 
 	cd $(GODIR) && $(GO) run ./cmd/diffmutants -corpus $(abspath $(DIFF_DIR))/corpus -risc0 $(abspath $(DIFF_DIR))/risc0.json
 
 prove-e2e: ## full compile -> setup -> prove -> verify the real seal Groth16 proof (release gate)
-	cd $(GODIR) && $(GO) run ./cmd/provee2e   # NQ=50 (full); setup is the INSECURE dev setup - production uses the ceremony
+	cd $(GODIR) && $(GO) run ./cmd/provee2e   # all 50 queries; the setup is the INSECURE dev setup, a production Groth16 key needs a ceremony
 
 pipeline-e2e: ## cross-language gate: real seal -> groth16bls(dev) -> native Rust verify (accept + tamper-reject)
 	./tools/pipeline_e2e.sh
+
+pipeline-e2e-plonk: ## PLONK gate with the production key: COMMONS=phase-1 file -> pinned key -> real seal -> Go + Rust verify
+	@test -n "$(COMMONS)" || { echo "set COMMONS to the sealed Filecoin phase-1 file (commons.bin, power 23)"; exit 1; }
+	./tools/pipeline_e2e_plonk.sh "$(COMMONS)"
 
 groth16bls: ## build the CPU BLS Groth16 prover binary (RISC0's shrink_wrap_bls backend)
 	cd $(GODIR) && $(GO) build -o groth16bls ./cmd/groth16bls

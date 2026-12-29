@@ -142,7 +142,13 @@ func (ks KeySet) EnsureCCS(cacheDir string, logf func(string, ...any)) (string, 
 	return ensureAsset(filepath.Join(cacheDir, "ccs.bin"), ks.CCSURL, ks.CCSSHA256, "constraint system", logf)
 }
 
+// ensureAsset returns path once the file there has SHA-256 wantSHA, downloading it from url first if
+// needed. wantSHA must be 64 lowercase hex digits: FileSHA256 returns "" for a missing file, so an
+// empty pin would otherwise accept any path that cannot be read.
 func ensureAsset(path, url, wantSHA, label string, logf func(string, ...any)) (string, error) {
+	if !IsSHA256Hex(wantSHA) {
+		return "", fmt.Errorf("%s: the manifest pins %q, not a SHA-256 (64 lowercase hex digits)", label, wantSHA)
+	}
 	if FileSHA256(path) == wantSHA {
 		return path, nil // cached and intact
 	}
@@ -159,6 +165,37 @@ func ensureAsset(path, url, wantSHA, label string, logf func(string, ...any)) (s
 	}
 	logf("  cached %s at %s", label, path)
 	return path, nil
+}
+
+// IsSHA256Hex reports whether s is a SHA-256 digest written as 64 lowercase hex digits, the form
+// FileSHA256 returns and the manifest uses.
+func IsSHA256Hex(s string) bool {
+	if len(s) != 2*sha256.Size {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// Revoked returns the names of the key-sets whose vk_gate_sha256 or vk_fingerprint_sha256 equals
+// sha (lowercase hex) and that are marked revoked. A verifying key listed there belongs to a withdrawn
+// circuit or ceremony, wherever the file comes from.
+func (m *Manifest) Revoked(sha string) []string {
+	var names []string
+	for name, ks := range m.KeySets {
+		if ks.Revoked == "" || sha == "" {
+			continue
+		}
+		if sha == ks.VKGateSHA256 || sha == ks.VKFingerprintSHA256 {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
 }
 
 // FileSHA256 returns the hex SHA-256 of a file, or "" if it cannot be read.

@@ -20,6 +20,11 @@
 //	  phase2-contribute --in PREV.bin --out NEXT.bin                 (each participant)
 //	  phase2-finalize  --commons commons.bin --beacon HEX --keys DIR  C1.bin C2.bin ... CN.bin
 //
+//	Both phase-2 commands check the commons file first (commons.go): its sha256 against
+//	--commons-sha256 (default: the Filecoin-derived file), its [τ]₂ against the Filecoin value for
+//	that default, every point on the curve and in the subgroup, and the pairing relations between
+//	the powers of τ, ατ, βτ and [β]₂.
+//
 //	verify-circuit     --keys DIR        (recompute the circuit fingerprint; compare to circuit_id.json)
 //
 // The beacon is a public random value of moderate entropy fixed AFTER the last contribution (e.g. a
@@ -206,13 +211,14 @@ func phase1Seal(args []string) {
 func phase2Init(args []string) {
 	fs := flag.NewFlagSet("phase2-init", flag.ExitOnError)
 	commonsPath := fs.String("commons", "commons.bin", "sealed phase-1 commons")
+	commonsSHA := fs.String("commons-sha256", filecoinCommonsSHA256,
+		"sha256 of the phase-1 commons to accept (default: the Filecoin-derived file, whose [τ]₂ is also checked)")
 	out := fs.String("out", "p2_0000.bin", "output: the initial (uncontributed) Phase2 state")
 	_ = fs.Parse(args)
-	var commons mpcsetup.SrsCommons
-	readFrom(*commonsPath, &commons)
+	commons := loadCommons(*commonsPath, *commonsSHA)
 	r := compileCircuit()
 	var p2 mpcsetup.Phase2
-	_ = p2.Initialize(r, &commons) // evals are recomputed at finalize; not persisted
+	_ = p2.Initialize(r, commons) // evals are recomputed at finalize; not persisted
 	writeTo(*out, &p2)
 	fmt.Fprintln(os.Stderr, "OK - distribute this to the first phase-2 contributor.")
 }
@@ -236,6 +242,8 @@ func phase2Contribute(args []string) {
 func phase2Finalize(args []string) {
 	fs := flag.NewFlagSet("phase2-finalize", flag.ExitOnError)
 	commonsPath := fs.String("commons", "commons.bin", "sealed phase-1 commons")
+	commonsSHA := fs.String("commons-sha256", filecoinCommonsSHA256,
+		"sha256 of the phase-1 commons to accept (default: the Filecoin-derived file, whose [τ]₂ is also checked)")
 	beacon := fs.String("beacon", "", "public random beacon (hex), fixed AFTER the last phase-2 contribution")
 	keys := fs.String("keys", "", "output keys dir (writes ccs/pk/vk.bin + vk.portable.bin)")
 	_ = fs.Parse(args)
@@ -243,8 +251,7 @@ func phase2Finalize(args []string) {
 	if *beacon == "" || *keys == "" || len(contribs) == 0 {
 		die("--commons, --beacon, --keys and at least one contribution file are required")
 	}
-	var commons mpcsetup.SrsCommons
-	readFrom(*commonsPath, &commons)
+	commons := loadCommons(*commonsPath, *commonsSHA)
 	r := compileCircuit()
 	ps := make([]*mpcsetup.Phase2, len(contribs))
 	for i, c := range contribs {
@@ -252,7 +259,7 @@ func phase2Finalize(args []string) {
 		readFrom(c, ps[i])
 	}
 	fmt.Fprintf(os.Stderr, "verifying %d phase-2 contributions + applying beacon -> deriving pk/vk...\n", len(ps))
-	pk, vk, err := mpcsetup.VerifyPhase2(r, &commons, mustHex(*beacon), ps...)
+	pk, vk, err := mpcsetup.VerifyPhase2(r, commons, mustHex(*beacon), ps...)
 	if err != nil {
 		die("phase-2 verification FAILED: %v", err)
 	}

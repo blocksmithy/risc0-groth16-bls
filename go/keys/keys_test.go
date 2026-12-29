@@ -3,6 +3,8 @@ package keys
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -91,6 +93,59 @@ func TestRevocationIsEnforced(t *testing.T) {
 	m.Active = ""
 	if _, err := m.Resolve(""); err == nil {
 		t.Fatal("Resolve(\"\") succeeded with no active key-set")
+	}
+}
+
+// TestEnsureAssetRejectsBadPin: an empty or malformed pin is an error before any file is read or
+// fetched. FileSHA256 returns "" for a missing file, which an empty pin would match.
+func TestEnsureAssetRejectsBadPin(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "absent.bin")
+	logf := func(string, ...any) { t.Error("ensureAsset logged a fetch for a bad pin") }
+	for _, pin := range []string{
+		"",
+		"abc",
+		strings.Repeat("0", 63),
+		strings.Repeat("0", 65),
+		strings.Repeat("A", 64),
+		strings.Repeat("g", 64),
+		" " + strings.Repeat("0", 63),
+	} {
+		if _, err := ensureAsset(missing, "http://127.0.0.1:1/never", pin, "asset", logf); err == nil {
+			t.Errorf("pin %q accepted", pin)
+		}
+	}
+	// A well-formed pin passes the check and fails later, on the missing file and the dead URL.
+	_, err := ensureAsset(missing, "", strings.Repeat("0", 64), "asset", func(string, ...any) {})
+	if err == nil || !strings.Contains(err.Error(), "not cached") {
+		t.Fatalf("well-formed pin: got %v, want the not-cached error", err)
+	}
+}
+
+// TestRevokedLookup: both recorded fingerprints of a revoked key-set are found, and no other hash matches.
+func TestRevokedLookup(t *testing.T) {
+	m, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, k := range m.KeySets {
+		if k.Revoked == "" {
+			continue
+		}
+		for _, sha := range []string{k.VKGateSHA256, k.VKFingerprintSHA256} {
+			if got := m.Revoked(sha); len(got) != 1 || got[0] != name {
+				t.Errorf("Revoked(%s) = %v, want [%s]", sha, got, name)
+			}
+		}
+	}
+	if got := m.Revoked(""); len(got) != 0 {
+		t.Errorf("Revoked(\"\") = %v", got)
+	}
+	if got := m.Revoked(strings.Repeat("0", 64)); len(got) != 0 {
+		t.Errorf("Revoked(zeros) = %v", got)
+	}
+	syn := &Manifest{KeySets: map[string]KeySet{"live": {VKGateSHA256: "aa"}}}
+	if got := syn.Revoked("aa"); len(got) != 0 {
+		t.Errorf("a key-set that is not revoked is reported: %v", got)
 	}
 }
 

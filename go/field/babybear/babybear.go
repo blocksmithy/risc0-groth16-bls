@@ -238,7 +238,7 @@ func init() {
 // R1CS the same predicate is (b27·b28·b29·b30)·low27 == 0. It is the canonicality rule RISC0's own
 // verifier circuit relies on for its claim digests, reused here for the seal-element boundary.
 //
-// Soundness (complete argument; see SOUNDNESS.md §3a):
+// Soundness (complete argument):
 //   - ToBinary(v, 31) forces v = Σ_{i<31} b_i·2^i with every b_i ∈ {0,1} (gnark std/math/bits:
 //     AssertIsBoolean per bit + Σ == v), so 0 <= v < 2^31. Write v = h·2^27 + low27 with
 //     h = Σ_{i=27..30} b_i·2^(i-27) ∈ [0,16) and low27 = Σ_{i<27} b_i·2^i ∈ [0, 2^27).
@@ -296,6 +296,10 @@ func (e *Field) AssertElemEq(a, b *Elem) { e.f.AssertIsEqual(a, b) }
 // WITHOUT re-checking canonicality. Use this only for values whose `v < p` is already constrained
 // elsewhere — e.g. sponge `RandomElem` outputs, which the divmod binding pins to `r ≤ p-1`. For
 // untrusted seal-read elements use IngestElem (which also performs the F1 canonicality check).
+//
+// Precondition: v < p is constrained by the caller. The 31-bit decomposition bounds v by 2^31, not by p;
+// for p ≤ v < 2^31 the emulated element would equal v - p while the native wire holds v, and the
+// native and emulated paths would see different values.
 func (e *Field) FromCanonicalNative(v frontend.Variable) *Elem {
 	return e.f.FromBits(e.api.ToBinary(v, 31)...)
 }

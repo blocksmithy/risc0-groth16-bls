@@ -7,7 +7,9 @@ import (
 )
 
 // Claim/control binding constants. Source: risc0 v3.2.0 (upstream 31f6d18c3aac6032f2d1730f9886af3c2724ad6d;
-// BLS fork commit 880a2609aaa2bf222ddf08cdb411be68c5821ed9, not tagged yet).
+// BLS fork commit 880a2609aaa2bf222ddf08cdb411be68c5821ed9; the fork tag v3.2.0-bls.1, commit
+// 4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8, leaves control_id.rs unchanged). These are the values a
+// verifier compares public inputs [0], [1] and [4] with; the circuit does not contain them.
 //
 //   - controlRootWords: the 8 little-endian u32 words of ALLOWED_CONTROL_ROOT
 //     (recursion/src/control_id.rs: 361e9e5b78c94f38bce5bb51b4c8c0464ade2e6b1a57500bb857a33443d0d775,
@@ -19,7 +21,7 @@ import (
 //     (b182a24d3d021653422be786870772450d060df2b675058b20e126da17144350, fork `cargo xtask bootstrap`)
 //     interpreted as a poseidon_bls digest Fr value (digest_to_fr = little-endian bytes -> Fr) - the
 //     control_id of the identity_bls program. The seal's CODE-group Merkle root (the program
-//     control_id, succinct.rs check_code) must equal it.
+//     control_id, succinct.rs check_code) is public input [4], which a verifier compares with it.
 //     (v3.1.0: acb4279b0e36f4c80040b8f019ebf13b751b6afeede44e5d320dbd3811e8070d.)
 var (
 	controlRootWords = []*big.Int{
@@ -31,17 +33,21 @@ var (
 )
 
 // BindClaim ties the verified seal output (globals) and program identity to the circuit's public
-// inputs and trust-anchor constants, mirroring risc0 succinct.rs verify_integrity_with_context
-// (the control-root/control-id checks + the read_sha_halfs claim extraction). It assumes the
-// globals have already been ingested (canonical) and the seal Merkle/FRI-verified, so the globals
-// are reliable.
+// inputs, mirroring risc0 succinct.rs verify_integrity_with_context (the control-root/control-id
+// checks + the read_sha_halfs claim extraction). It assumes the globals have already been ingested
+// (canonical) and the seal Merkle/FRI-verified, so the globals are reliable.
 //
-//   - inner control root: the even-indexed globals[0,2,…,14] must equal ALLOWED_CONTROL_ROOT - the
-//     receipt was produced by the standard recursion circuit (succinct.rs:179-196);
-//   - program control_id: the CODE-group root (= the program's control_id) must equal
-//     BLS_IDENTITY_CONTROL_ID - the seal is an identity_bls re-proof and nothing else
-//     (succinct.rs check_code; the control-inclusion proof to the outer root is subsumed by pinning
-//     the single allowed program here);
+// The circuit binds each value to a public input and does not compare it with a constant. The
+// checks risc0 makes against its constants are made by the verifier of the proof, which compares
+// the public inputs with them:
+//
+//   - inner control root: the even-indexed globals[0,2,…,14] are public inputs [0], [1]; the
+//     verifier compares them with ALLOWED_CONTROL_ROOT, which shows that the receipt was produced
+//     by the standard recursion circuit (succinct.rs:179-196);
+//   - program control_id: the CODE-group root (= the program's control_id) is public input [4];
+//     the verifier compares it with BLS_IDENTITY_CONTROL_ID, which shows that the seal is an
+//     identity_bls re-proof (succinct.rs check_code; with the single allowed program fixed by the
+//     verifier, the control-inclusion proof to the outer root is not needed);
 //   - claim digest: globals[16:32] are 16 SHA half-words (each range-checked < 2^16, mirroring
 //     RISC0 read_sha_halfs' `(half>>8) as u8`); they reconstruct the 8-word claim digest, packed
 //     into the two public-input scalars claimLo/claimHi (low/high 128 bits, < 2^128 by the half
@@ -58,10 +64,14 @@ var (
 // risc0 `split_digest` reverses the 32-byte digest image to big-endian and returns (low=be[16:32],
 // high=be[0:16]); for an 8-u32-word digest that equals packing words[0..4] (low) and words[4..8]
 // (high) little-endian, verified against the source. control_id = `from_be(reverse(as_bytes))` =
-// `from_le(as_bytes)` = digest_to_fr. Keeping control_root/control_id/claim_digest as PUBLIC INPUTS
-// (not baked constants) is what makes one VK agnostic of the risc0 version, the allowed control set,
-// and the guest program - the on-chain verifier checks the inputs against the expected platform
-// constants (ALLOWED_CONTROL_ROOT, BLS_IDENTITY_CONTROL_ID) without a new circuit/ceremony.
+// `from_le(as_bytes)` = digest_to_fr.
+//
+// The verifier of a proof under this circuit's key fixes inputs [0], [1] and [4] to
+// ControlRootSplit and ControlIDFr and computes inputs [2], [3] from the claim it expects
+// (ReceiptClaim::ok(image_id, journal) for a successful run); without that, a valid proof does
+// not show which receipt it is about. The key does not
+// serve other risc0 versions: the circuit embeds the v3.2.0 recursion tables (taps, poly_ext), so a
+// version with other tables needs a new circuit and a new key.
 func BindClaim(api frontend.API, globals []frontend.Variable,
 	codeRoot, controlRootLow, controlRootHigh, claimDigestLow, claimDigestHigh, controlID frontend.Variable) {
 
@@ -98,9 +108,8 @@ func BindClaim(api frontend.API, globals []frontend.Variable,
 	api.AssertIsEqual(pack(cd[0:4]), claimDigestLow)
 	api.AssertIsEqual(pack(cd[4:8]), claimDigestHigh)
 
-	// Program control_id = the CODE-group Merkle root. Bind to public input [4]. (The circuit does
-	// NOT hardcode BLS_IDENTITY_CONTROL_ID - that keeps the VK agnostic of which recursion program;
-	// the on-chain verifier checks this input against the expected program control_id.)
+	// Program control_id = the CODE-group Merkle root. Bind to public input [4]. The circuit does not
+	// contain BLS_IDENTITY_CONTROL_ID: the verifier compares this input with it.
 	api.AssertIsEqual(codeRoot, controlID)
 }
 

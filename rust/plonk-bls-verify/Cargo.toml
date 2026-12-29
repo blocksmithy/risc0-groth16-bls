@@ -1,0 +1,15 @@
+[package]
+name = "plonk-bls-verify"
+version = "0.1.0"
+edition = "2021"
+description = "Native Rust verifier for the BLS12-381 PLONK (KZG, one bsb22 commitment) proofs produced by the stark-to-snark-bls gnark prover. Checks the same equations as gnark; reads the portable PLONK v1 byte format (Zcash/IETF-compressed points)."
+license = "Apache-2.0"
+
+[dependencies]
+bls12_381 = "0.9.2"
+group = { version = "0.14.0", default-features = false }
+sha2 = "0.11.3"
+
+# The tests run thousands of verifications.
+[profile.test]
+opt-level = 3
