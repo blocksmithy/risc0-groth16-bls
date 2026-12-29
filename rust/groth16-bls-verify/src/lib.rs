@@ -1,5 +1,5 @@
 //! Native Rust verifier for the BLS12-381 Groth16 (+ one bsb22 Pedersen commitment) proofs that
-//! the stark-to-snark-bls gnark prover produces. It mirrors gnark's `backend/groth16/bls12-381`
+//! the risc0-groth16-bls gnark prover produces. It mirrors gnark's `backend/groth16/bls12-381`
 //! `Verify` byte-for-byte:
 //!
 //! 1. subgroup checks on every proof point (via `from_compressed`);

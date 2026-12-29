@@ -1,5 +1,5 @@
 // Command ceremony drives a Groth16 Phase-1 + Phase-2 MPC trusted setup for the frozen
-// stark-to-snark-bls circuit (stark.ReceiptTemplate(50)), using gnark's mpcsetup. It produces the
+// receipt circuit of this repository (stark.ReceiptTemplate(50)), using gnark's mpcsetup. It produces the
 // SAME key files groth16bls consumes (ccs/pk/vk.bin + vk.portable.bin), but with NO known toxic
 // waste: the setup is sound as long as at least one contributor honestly discarded their secret.
 //

@@ -127,7 +127,7 @@ I know the factors of 391, and I can prove it!
 verified the BLS12-381 Groth16 receipt against the small-ceremony-2026-12 key
 ```
 
-Measured on 2026-12-13 on a 16-thread laptop CPU, with the keys already cached: the first release build
+Measured on 2026-12-13 on a 16-thread CPU, with the keys already cached: the first release build
 of the fork took about 36 minutes and the run itself about 12 minutes, CPU only. Peak memory of a
 single process was about 10 GB.
 

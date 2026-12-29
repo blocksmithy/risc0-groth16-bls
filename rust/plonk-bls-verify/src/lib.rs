@@ -1,4 +1,4 @@
-//! Native Rust verifier for the BLS12-381 PLONK proofs of the stark-to-snark-bls gnark prover. It
+//! Native Rust verifier for the BLS12-381 PLONK proofs of the risc0-groth16-bls gnark prover. It
 //! checks what gnark v0.16.5 `backend/plonk/bls12-381` `Verify` checks, with the same transcript.
 //!
 //! The one deliberate difference: gnark folds the two KZG openings (at ζ and at ζω) with a random
