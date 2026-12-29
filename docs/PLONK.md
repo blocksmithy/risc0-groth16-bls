@@ -27,8 +27,7 @@ Filecoin ceremony (`challenge_19`), the same source as phase 1 of our Groth16 ce
 assumption. `setup` reads them from a sealed phase-1 file in gnark's `SrsCommons` format (`commons.bin`, power 23,
 sha256 `19ad059f0bc70ef0b9d9861bb6fd5d9a1491d8bf6ac285b4d5764ecdb12c169a`). It does not trust the file:
 
-- `[τ]₂` must be the pinned Filecoin value (`plonkbls.FilecoinTauG2`). It was compared on 2026-12-17 with
-  Midnight's independently prepared `bls_filecoin_2p19`: the same `[τ]₂` and the same `[τ¹..τ⁷]₁`.
+- `[τ]₂` must be the pinned Filecoin value (`plonkbls.FilecoinTauG2`).
 - A pairing check shows that the G1 points are the powers of that τ, so `[τ]₂` determines all of them.
 - Every point is checked to be on the curve and in the subgroup; the Lagrange form is checked against the powers.
 
@@ -79,8 +78,10 @@ batching.
 
 ## What the checks cover
 
-- The circuit is the one the R1CS under-constraint audit, the 250-case comparison with RISC0 and the mutation run
-  examined. Those ran on its R1CS form; PLONK compiles the same gadgets with gnark's other frontend.
+- The circuit is the one the under-constraint audit, the 250-case comparison with RISC0 and the mutation run
+  examined. PLONK compiles the same gadgets with gnark's other frontend, so the 250-case comparison was also run
+  on this form (7,794,851 gates): the same 7 accepted and 243 rejected seals as RISC0, no divergence (branch
+  `differential-harness-small-circuit`, `make diff-plonk`). The audit and the mutation run used the R1CS form.
 - `go/plonkbls` tests: a small circuit with one commitment, every changed byte of key, proof and public inputs
   refused, a false statement cannot be proven, hostile counts, wrong parameter files refused, setup deterministic.
 - `rust/plonk-bls-verify` tests: two real receipts under the pinned key, the public inputs computed from RISC0's
