@@ -7,12 +7,17 @@ the keys and the proof differ. Groth16 stays the default.
 ```
 groth16bls setup  --format plonk --commons commons.bin [--keys DIR]
 groth16bls prove  --format plonk --seal seal.bin [--keys DIR] [--out DIR]
-groth16bls verify --format plonk --proof proof.portable.bin --public public.portable.bin [--vk vk.portable.bin]
+groth16bls verify --format plonk --claim-digest HEX --proof proof.portable.bin [--public public.portable.bin] [--vk vk.portable.bin]
 groth16bls circuit-id --format plonk [--check]
 ```
 
 The keys directory is `--keys`, else `$RISC0_PLONK_BLS_HOME`, else `~/.risc0/plonk-bls`. It is never the Groth16
 directory, because both hold a `pk.bin`.
+
+`verify` checks a statement, not a file of public inputs. `--claim-digest` is the 32-byte claim digest the caller
+expects, in hex (`ReceiptClaim::ok(image_id, journal).digest()` for a successful run); `verify` adds the risc0 v3.2.0
+control root and control ID, prints the five public inputs and the sha256 of the verifying key, and checks the proof
+against them. `--public`, if given, must hold the same five inputs; `verify` names the first input that differs.
 
 ## Keys without a ceremony
 

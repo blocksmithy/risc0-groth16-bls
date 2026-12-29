@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate the poseidon_bls construction (poseidon_254 structure + x5_255_3 constants)
 against the canonical hadeshash known-answer vector. Pure-python, offline."""
-import re, sys
+import ast, re, sys
 
 SAGE = ""+__import__("os").path.dirname(__file__)+"/reference_x5_255_3.sage"
 src = open(SAGE).read()
@@ -14,8 +14,8 @@ R_P = int(re.search(r"^R_P = (\d+)", src, re.M).group(1))
 
 rc_literal  = re.search(r"round_constants = (\[[^\]]*\])", src).group(1)
 mds_literal = re.search(r"MDS_matrix = (\[\[.*?\]\])", src, re.S).group(1)
-round_constants = [int(x, 16) for x in eval(rc_literal)]
-MDS = [[int(x, 16) for x in row] for row in eval(mds_literal)]
+round_constants = [int(x, 16) for x in ast.literal_eval(rc_literal)]
+MDS = [[int(x, 16) for x in row] for row in ast.literal_eval(mds_literal)]
 
 assert len(round_constants) == (R_F + R_P) * t, len(round_constants)
 assert len(MDS) == t and all(len(r) == t for r in MDS)

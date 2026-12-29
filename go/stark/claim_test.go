@@ -1,7 +1,13 @@
 package stark
 
 import (
+	"encoding/binary"
+	"encoding/hex"
 	"math/big"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/consensys/gnark-crypto/ecc"
@@ -82,17 +88,128 @@ func TestVerifyReceiptRejectsWrongPublic(t *testing.T) {
 	}
 }
 
-// TestReceiptPublicsMatchPlatform confirms the seal's control_root and control_id (bound in-circuit
-// to the public inputs) equal the expected platform constants - i.e. the on-chain check that the
-// proof attests to ALLOWED_CONTROL_ROOT + BLS_IDENTITY_CONTROL_ID. (TestVerifyReceiptReal proves the
-// seal actually satisfies these bindings; this asserts the witness publics ARE the platform values.)
+// Values from RISC0's side (risc0 v3.2.0 recursion/src/control_id.rs, identical at the BLS fork
+// tag v3.2.0-bls.1): what a verifier compares public inputs [0], [1] and [4] with.
+const (
+	risc0AllowedControlRoot   = "361e9e5b78c94f38bce5bb51b4c8c0464ade2e6b1a57500bb857a33443d0d775"
+	risc0BlsIdentityControlID = "b182a24d3d021653422be786870772450d060df2b675058b20e126da17144350"
+)
+
+// TestReceiptPublicsMatchPlatform derives the control root and the program control_id from the
+// committed seal outside the circuit and compares them with RISC0's hex constants and with the
+// values the verifier uses (ControlRootSplit, ControlIDFr):
+//
+//   - control root: the even-indexed globals[0,2,…,14] from ParsePrefix, as 8 little-endian u32
+//     words, are the 32 bytes of ALLOWED_CONTROL_ROOT;
+//   - control_id: the Merkle root of the CODE group's top row, folded natively with a poseidon_bls
+//     permutation written from the round constants and the dense matrix in consts.go (the same
+//     definition as denseRounds in the poseidon_bls tests), is BLS_IDENTITY_CONTROL_ID read as a
+//     little-endian Fr.
+//
+// The circuit binds these seal values to public inputs [0], [1], [4] (TestVerifyReceiptReal,
+// TestVerifyReceiptRejectsWrongPublic); this test shows that for the committed seal they are the
+// platform values a verifier pins.
 func TestReceiptPublicsMatchPlatform(t *testing.T) {
-	c := loadReceipt(t, 1)
-	crLow, crHigh := ControlRootSplit()
-	if c.ControlRootLow.(*big.Int).Cmp(crLow) != 0 || c.ControlRootHigh.(*big.Int).Cmp(crHigh) != 0 {
-		t.Fatal("control_root public inputs != split(ALLOWED_CONTROL_ROOT)")
+	seal := readSeal(t)
+	p, err := ParsePrefix(seal)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if c.ControlID.(*big.Int).Cmp(ControlIDFr()) != 0 {
-		t.Fatal("control_id public input != BLS_IDENTITY_CONTROL_ID")
+
+	var root [32]byte
+	for k := 0; k < 8; k++ {
+		binary.LittleEndian.PutUint32(root[4*k:], uint32(p.Globals[2*k].(*big.Int).Uint64()))
+	}
+	if got := hex.EncodeToString(root[:]); got != risc0AllowedControlRoot {
+		t.Fatalf("seal control root %s != ALLOWED_CONTROL_ROOT %s", got, risc0AllowedControlRoot)
+	}
+	le := func(b []byte) *big.Int {
+		be := slices.Clone(b)
+		slices.Reverse(be)
+		return new(big.Int).SetBytes(be)
+	}
+	crLow, crHigh := ControlRootSplit()
+	if le(root[:16]).Cmp(crLow) != 0 || le(root[16:]).Cmp(crHigh) != 0 {
+		t.Fatal("ControlRootSplit is not the split of the seal's control root")
+	}
+
+	codeRoot := nativeMerkleRoot(t, p.CodeTop)
+	id, _ := hex.DecodeString(risc0BlsIdentityControlID)
+	if codeRoot.Cmp(le(id)) != 0 {
+		t.Fatalf("seal code root %s != BLS_IDENTITY_CONTROL_ID as Fr %s", codeRoot, le(id))
+	}
+	if codeRoot.Cmp(ControlIDFr()) != 0 {
+		t.Fatal("ControlIDFr is not the seal's code root")
+	}
+}
+
+// nativeMerkleRoot folds a top row of digests with hash_pair(a, b) = permute(0, a, b)[0], outside
+// the circuit, the way risc0 verify/merkle.rs does.
+func nativeMerkleRoot(t *testing.T, top []frontend.Variable) *big.Int {
+	t.Helper()
+	perm := nativePoseidon(t)
+	level := make([]*big.Int, len(top))
+	for i, v := range top {
+		level[i] = v.(*big.Int)
+	}
+	for len(level) > 1 {
+		next := make([]*big.Int, len(level)/2)
+		for i := range next {
+			next[i] = perm([3]*big.Int{new(big.Int), level[2*i], level[2*i+1]})[0]
+		}
+		level = next
+	}
+	return level[0]
+}
+
+// nativePoseidon returns the poseidon_bls permutation over plain integers mod r, as Poseidon
+// defines it: each round adds its constants, applies x^5 to every cell (full round) or to cell 0
+// (partial round), and multiplies by the dense matrix. The constants are read from the source of
+// go/hash/poseidon_bls/consts.go, so the in-circuit gadget is not used.
+func nativePoseidon(t *testing.T) func([3]*big.Int) [3]*big.Int {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join("..", "hash", "poseidon_bls", "consts.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := func(name string) []*big.Int {
+		m := regexp.MustCompile(`(?s)var ` + name + ` = \[\]string\{(.*?)\n\}`).FindSubmatch(src)
+		if m == nil {
+			t.Fatalf("%s not found in consts.go", name)
+		}
+		var out []*big.Int
+		for _, d := range regexp.MustCompile(`"(\d+)"`).FindAllSubmatch(m[1], -1) {
+			v, _ := new(big.Int).SetString(string(d[1]), 10)
+			out = append(out, v)
+		}
+		return out
+	}
+	const cells, halfFull, partial = 3, 4, 57
+	rc, mds := block("roundConstantsDec"), block("mdsDec")
+	if len(rc) != (2*halfFull+partial)*cells || len(mds) != cells*cells {
+		t.Fatalf("consts.go holds %d round constants and %d matrix entries", len(rc), len(mds))
+	}
+	r := ecc.BLS12_381.ScalarField()
+	return func(in [3]*big.Int) [3]*big.Int {
+		s := in
+		for round := 0; round < 2*halfFull+partial; round++ {
+			isPartial := round >= halfFull && round < halfFull+partial
+			for i := range s {
+				s[i] = new(big.Int).Add(s[i], rc[round*cells+i])
+				if i == 0 || !isPartial {
+					s[i].Exp(s[i], big.NewInt(5), r)
+				}
+			}
+			var next [3]*big.Int
+			for i := range next {
+				next[i] = new(big.Int)
+				for j := range s {
+					next[i].Add(next[i], new(big.Int).Mul(mds[i*cells+j], s[j]))
+				}
+				next[i].Mod(next[i], r)
+			}
+			s = next
+		}
+		return s
 	}
 }

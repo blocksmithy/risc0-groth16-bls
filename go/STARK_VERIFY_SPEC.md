@@ -2,8 +2,10 @@
 
 Specification of the RISC0 succinct-receipt verifier (`risc0_zkp::verify`) as implemented by this
 circuit, derived from risc0 v3.0.5 (`github.com/blocksmithy/risc0`, tag `v3.0.5-bls.1`) and re-pinned to
-risc0 v3.2.0 (fork commit `880a2609aaa2bf222ddf08cdb411be68c5821ed9`; the `zkp/src/verify/` code cited below
-is unchanged since v3.0.5, only the recursion constraint tables changed). Trace field is
+risc0 v3.2.0 (fork tag `v3.2.0-bls.1`, commit `4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8`; its
+`zkp`, `core` and `circuit/recursion` are identical to fork commit `880a2609aaa2bf222ddf08cdb411be68c5821ed9`;
+the `zkp/src/verify/` code cited below is unchanged since v3.0.5, only the recursion constraint tables
+changed). Trace field is
 BabyBear `p=0x78000001`, extension `Fp4 = F_p[X]/(X^4+11)`. Transcript hash = Poseidon over
 BLS12-381 Fr (t=3 sponge), already implemented in `go/hash/poseidon_bls/`.
 
@@ -11,7 +13,7 @@ BLS12-381 Fr (t=3 sponge), already implemented in `go/hash/poseidon_bls/`.
 1. `Verifier::new`
 2. commit `PROOF_SYSTEM_INFO` (`b"RISC0_STARK:v1__"`) then `CIRCUIT_INFO` (`b"RECURSION:rev1v1"`), each via `hash_elem_slice(encode())` (16 BabyBear elems, 1/byte) then `commit`.
 3. `read_slice_with_po2(OUTPUT_SIZE=32)`: read 33 BabyBear elems (32 globals `out` + 1 `po2`), hash+commit all 33. po2 must = 18 for identity_bls -> `tot_cycles=2^18=262144`.
-4. `verify_group(CODE)` (col=23) -> commit code_root; then `check_code(po2, code_root)` (caller/zkvm: control-id membership vs BLS_IDENTITY_CONTROL_ID - outside zkp).
+4. `verify_group(CODE)` (col=23) -> commit code_root; then `check_code(po2, code_root)` (caller, `zkvm/src/receipt/succinct.rs`, outside zkp). Upstream it checks po2 == 18 (`RECURSION_PO2`), that code_root equals the receipt's control_id, and the control_id's inclusion proof under the verifier parameters' control root. The circuit enforces po2 == 18 itself (`globals[32]`). It does not check the control_id or an inclusion proof: it exposes code_root as public input [4] and the control root from the globals as inputs [0], [1], and the verifier of the proof compares them with BLS_IDENTITY_CONTROL_ID and ALLOWED_CONTROL_ROOT. With the one allowed control_id fixed by the verifier, no inclusion proof is needed.
 5. `verify_group(DATA)` (col=128) -> commit data_root.
 6. `read_rng(MIX_SIZE=20)`: draw 20 `random_elem()` (accum mix). Nothing read from seal.
 7. `verify_group(ACCUM)` (col=12) -> commit accum_root.

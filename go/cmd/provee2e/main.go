@@ -9,9 +9,12 @@
 // Powers-of-Tau) - see go/cmd/ceremony. The proving/
 // verifying logic exercised here is identical; only the keys differ (toxic waste vs ceremony).
 //
-// Usage:  go run ./cmd/provee2e            (NQ=50, full; heavy - minutes + GBs)
+// Usage:  go run ./cmd/provee2e            (all 50 queries; heavy - minutes + GBs)
 //
-//	NQ=4 go run ./cmd/provee2e       (fast smoke over the first 4 queries)
+//	SMOKE=1 NQ=4 go run ./cmd/provee2e       (fast smoke over the first 4 queries)
+//
+// NQ must be a whole number from 1 to 50. A value other than 50 is refused unless SMOKE=1, and a
+// smoke run says so in its output.
 package main
 
 import (
@@ -35,11 +38,35 @@ import (
 	"github.com/pitcon/stark-to-snark-bls/go/stark"
 )
 
+// productionQueries is the number of FRI queries of a complete verification.
+const productionQueries = 50
+
+// queryCount reads NQ: empty means all queries; otherwise a decimal number from 1 to 50 with
+// no sign, spaces or leading zeros. A reduced count needs smoke set.
+func queryCount(v string, smoke bool) (int, error) {
+	if v == "" {
+		return productionQueries, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 || n > productionQueries || strconv.Itoa(n) != v {
+		return 0, fmt.Errorf("NQ=%q: want a number from 1 to %d", v, productionQueries)
+	}
+	if n != productionQueries && !smoke {
+		return 0, fmt.Errorf("NQ=%d checks %d of the %d queries; set SMOKE=1 for a reduced run", n, n, productionQueries)
+	}
+	return n, nil
+}
+
 func main() {
 	logger.Set(zerolog.Nop())
-	nq := 50
-	if v := os.Getenv("NQ"); v != "" {
-		nq, _ = strconv.Atoi(v)
+	nq, err := queryCount(os.Getenv("NQ"), os.Getenv("SMOKE") == "1")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "provee2e:", err)
+		os.Exit(2)
+	}
+	if nq != productionQueries {
+		fmt.Printf("SMOKE RUN: %d of the %d queries; this run is not evidence for the production circuit\n",
+			nq, productionQueries)
 	}
 
 	wd, _ := os.Getwd()

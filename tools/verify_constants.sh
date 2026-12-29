@@ -8,6 +8,34 @@ cd "$(dirname "$0")/.."
 
 fail() { echo "VERIFY-CONSTANTS FAILED: $1" >&2; exit 1; }
 ok=0
+skipped=0
+skip() { echo "skip: $1"; skipped=$((skipped+1)); }
+
+# The reference: a local checkout of the risc0 fork with the fixture-dump instrumentation (see the
+# Makefile), commit 06ebab74a62b2b460b51b4a6d7d726755dfc6b4f of https://github.com/blocksmithy/risc0, i.e.
+# 880a2609aaa2bf222ddf08cdb411be68c5821ed9 (risc0 v3.2.0 + the BLS additions; untagged) plus the dump code.
+# The fork's tag v3.2.0-bls.1 names 4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8, which leaves risc0/circuit,
+# risc0/zkp and control_id.rs unchanged against 880a2609.
+# Without the checkout the script fails; ALLOW_SKIP=1 runs the checks that need no checkout and
+# reports the others as skipped.
+RISC0_CLONE="${RISC0_CLONE:-../risc0-poseidon-bls-3.2.0-dump}"
+RISC0_COMMIT=06ebab74a62b2b460b51b4a6d7d726755dfc6b4f
+# cargo builds the clone's tests here, never inside the clone: other checkouts read it and need it clean.
+RISC0_TARGET="${RISC0_TARGET:-$PWD/target/risc0-fork}"
+have_clone=0
+if [ -e "$RISC0_CLONE/.git" ]; then
+  head="$(git -C "$RISC0_CLONE" rev-parse HEAD)" || fail "cannot read HEAD of $RISC0_CLONE"
+  [ "$head" = "$RISC0_COMMIT" ] || fail "$RISC0_CLONE is at $head, want $RISC0_COMMIT"
+  git -C "$RISC0_CLONE" diff --quiet HEAD -- risc0 \
+    || fail "$RISC0_CLONE has uncommitted changes under risc0/"
+  echo "ok: reference checkout $RISC0_CLONE is at $RISC0_COMMIT with no changes under risc0/"
+  ok=$((ok+1))
+  have_clone=1
+elif [ "${ALLOW_SKIP:-0}" = 1 ]; then
+  skip "reference checkout not found at $RISC0_CLONE (ALLOW_SKIP=1)"
+else
+  fail "reference checkout not found at $RISC0_CLONE: set RISC0_CLONE, or ALLOW_SKIP=1 to skip the checks that need it"
+fi
 
 # 1. poseidon_bls Go constants == freshly generated from the vendored reference.
 tmp_go="$(mktemp)"
@@ -21,16 +49,9 @@ fi
 rm -f "$tmp_go"; echo "ok: poseidon_bls Go constants match vendored reference"; ok=$((ok+1))
 
 # 2. poseidon_bls Rust constants (in the risc0 clone) == freshly generated.
-# local checkout of the risc0 fork with the fixture-dump instrumentation (see the Makefile):
-# commit 06ebab74a62b2b460b51b4a6d7d726755dfc6b4f of https://github.com/blocksmithy/risc0, i.e.
-# 880a2609aaa2bf222ddf08cdb411be68c5821ed9 (risc0 v3.2.0 + the BLS additions; untagged) plus the dump code.
-# The fork's tag v3.2.0-bls.1 names 4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8, which leaves risc0/circuit,
-# risc0/zkp and control_id.rs unchanged against 880a2609.
-RISC0_CLONE="${RISC0_CLONE:-../risc0-poseidon-bls-3.2.0-dump}"
-# cargo builds the clone's tests here, never inside the clone: other checkouts read it and need it clean.
-RISC0_TARGET="${RISC0_TARGET:-$PWD/target/risc0-fork}"
 rs_target="$RISC0_CLONE/risc0/zkp/src/core/hash/poseidon_bls/consts.rs"
-if [ -f "$rs_target" ]; then
+if [ "$have_clone" = 1 ]; then
+  [ -f "$rs_target" ] || fail "$rs_target not found in the reference checkout"
   tmp_rs="$(mktemp)"
   python3 prototype/poseidon_bls/gen_consts_rs.py "$tmp_rs" >/dev/null
   if ! diff -q "$tmp_rs" "$rs_target" >/dev/null; then
@@ -38,21 +59,25 @@ if [ -f "$rs_target" ]; then
   fi
   rm -f "$tmp_rs"; echo "ok: poseidon_bls Rust constants match vendored reference"; ok=$((ok+1))
 else
-  echo "skip: risc0 clone consts.rs not found at $rs_target (set RISC0_CLONE)"
+  skip "poseidon_bls Rust constants (no reference checkout)"
 fi
 
-# 3. BabyBear modulus identity p = 15*2^27 + 1 = 2013265921, and present in the Go source.
-python3 - <<'PY' || fail "BabyBear modulus identity check failed"
-assert 15*(1<<27)+1 == 2013265921
+# 3. BabyBear modulus identity p = 15*2^27 + 1 = 2013265921, assigned in the Go source.
+python3 - <<'PY' || fail "BabyBear modulus check failed"
+import re
+assert 15 * (1 << 27) + 1 == 2013265921
+src = open("go/hash/poseidon_bls/sponge.go").read()
+got = re.findall(r"^var babyBearModulus\s*=\s*big\.NewInt\((\d+)\)$", src, re.M)
+assert got == ["2013265921"], ("babyBearModulus", got)
 PY
-grep -q "2013265921" go/hash/poseidon_bls/sponge.go || fail "babyBearModulus 2013265921 not found in sponge.go"
-if grep -qE 'pub const P: u32 = 15 \* \(1 << 27\) \+ 1;' \
-     "$RISC0_CLONE/risc0/core/src/field/baby_bear.rs" 2>/dev/null; then
-  echo "ok: BabyBear modulus P = 15*2^27+1 matches risc0 baby_bear.rs"
+echo "ok: babyBearModulus = 2013265921 = 15*2^27+1 in sponge.go"; ok=$((ok+1))
+if [ "$have_clone" = 1 ]; then
+  grep -qE '^pub const P: u32 = 15 \* \(1 << 27\) \+ 1;$' "$RISC0_CLONE/risc0/core/src/field/baby_bear.rs" \
+    || fail "BabyBear modulus P = 15*2^27+1 not found in risc0 baby_bear.rs"
+  echo "ok: BabyBear modulus P = 15*2^27+1 matches risc0 baby_bear.rs"; ok=$((ok+1))
 else
-  echo "skip: could not confirm BabyBear modulus against risc0 source (clone missing)"
+  skip "BabyBear modulus against risc0 baby_bear.rs (no reference checkout)"
 fi
-ok=$((ok+1))
 
 # 4. Derived control id constant present and consistent across docs/source.
 # Source: risc0 v3.2.0 / BLS fork commit 880a2609aaa2bf222ddf08cdb411be68c5821ed9
@@ -66,14 +91,15 @@ ALLOWED_CR="361e9e5b78c94f38bce5bb51b4c8c0464ade2e6b1a57500bb857a33443d0d775"
 # Re-extract both digests from the pinned clone's control_id.rs (gated on the clone, like the other
 # clone checks): the hardcoded pins above must equal the source.
 ctl="$RISC0_CLONE/risc0/circuit/recursion/src/control_id.rs"
-if [ -f "$ctl" ]; then
+if [ "$have_clone" = 1 ]; then
+  [ -f "$ctl" ] || fail "$ctl not found in the reference checkout"
   src_cr="$(grep -A1 'pub const ALLOWED_CONTROL_ROOT: Digest' "$ctl" | grep -o '[0-9a-f]\{64\}' | head -1)"
   src_bls="$(grep -A1 'pub const BLS_IDENTITY_CONTROL_ID: Digest' "$ctl" | grep -o '[0-9a-f]\{64\}' | head -1)"
   [ "$src_cr" = "$ALLOWED_CR" ] || fail "ALLOWED_CONTROL_ROOT pin $ALLOWED_CR != $ctl ($src_cr)"
   [ "$src_bls" = "$BLS_ID" ] || fail "BLS_IDENTITY_CONTROL_ID pin $BLS_ID != $ctl ($src_bls)"
   echo "ok: ALLOWED_CONTROL_ROOT + BLS_IDENTITY_CONTROL_ID pins match the clone's control_id.rs"; ok=$((ok+1))
 else
-  echo "skip: control_id.rs re-extraction (risc0 clone missing)"
+  skip "control_id.rs re-extraction (no reference checkout)"
 fi
 python3 - "$ALLOWED_CR" "$BLS_ID" <<'PY' || fail "claim.go control constants do not match risc0 digests"
 import re, struct, sys
@@ -95,7 +121,7 @@ echo "ok: claim.go control-root/control-id constants match pinned risc0 digests"
 # 5b. DEEP-ALI static tables (taps.json + poly_ext DEF) == freshly dumped from the risc0 circuit.
 # These drive the in-circuit poly_ext interpreter; they must not drift from the pinned circuit
 # (generated-artifact rule). Gated on the clone like the consts.rs check.
-if [ -d "$RISC0_CLONE/risc0/circuit/recursion" ]; then
+if [ "$have_clone" = 1 ]; then
   tmp_tables="$(mktemp -d)"
   ( cd "$RISC0_CLONE" && POLYEXT_DUMP_DIR="$tmp_tables" CARGO_TARGET_DIR="$RISC0_TARGET" \
       cargo test --locked -p risc0-circuit-recursion dump_polyext_and_taps >/dev/null 2>&1 ) \
@@ -107,7 +133,7 @@ if [ -d "$RISC0_CLONE/risc0/circuit/recursion" ]; then
   done
   rm -rf "$tmp_tables"; echo "ok: DEEP-ALI taps/poly_ext tables match the pinned risc0 circuit"; ok=$((ok+1))
 else
-  echo "skip: DEEP-ALI table dump-diff (risc0 clone missing)"
+  skip "DEEP-ALI table dump-diff (no reference checkout)"
 fi
 
 # 5. ProtocolInfo context strings (transcript constants) == risc0 source, byte-for-byte.
@@ -115,45 +141,57 @@ grep -q 'ProofSystemInfo = \[\]byte("RISC0_STARK:v1__")' go/stark/transcript.go 
   || fail "ProofSystemInfo string changed in transcript.go"
 grep -q 'CircuitInfo     = \[\]byte("RECURSION:rev1v1")' go/stark/transcript.go \
   || fail "CircuitInfo string changed in transcript.go"
-if [ -f "$RISC0_CLONE/risc0/zkp/src/adapter.rs" ]; then
+if [ "$have_clone" = 1 ]; then
   grep -q 'PROOF_SYSTEM_INFO: ProtocolInfo = ProtocolInfo(\*b"RISC0_STARK:v1__")' \
     "$RISC0_CLONE/risc0/zkp/src/adapter.rs" || fail "PROOF_SYSTEM_INFO mismatch vs risc0 adapter.rs"
   grep -q 'CIRCUIT_INFO: ProtocolInfo = ProtocolInfo(\*b"RECURSION:rev1v1")' \
     "$RISC0_CLONE/risc0/circuit/recursion/src/info.rs" || fail "CIRCUIT_INFO mismatch vs risc0 info.rs"
   echo "ok: ProtocolInfo strings match risc0 adapter.rs/info.rs byte-for-byte"; ok=$((ok+1))
 else
-  echo "skip: ProtocolInfo cross-check (risc0 clone missing)"
+  skip "ProtocolInfo cross-check (no reference checkout)"
 fi
 
 # 6. BabyBear NBETA + the ROU_FWD/ROU_REV-derived FRI constants in the Go sources == pinned risc0
-# core/src/field/baby_bear.rs (these were provenance-commented but not mechanically
-# checked). Gated on the clone.
-if [ -f "$RISC0_CLONE/risc0/core/src/field/baby_bear.rs" ]; then
+# core/src/field/baby_bear.rs. Each Go constant is matched by its assignment, not by a substring
+# of the file. Gated on the clone.
+if [ "$have_clone" = 1 ]; then
   python3 - "$RISC0_CLONE/risc0/core/src/field/baby_bear.rs" <<'PY' || fail "FRI/NBETA constants do not match risc0 baby_bear.rs"
 import re, sys
 src = open(sys.argv[1]).read()
 P = 2013265921
 def arr(name):
-    m = re.search(name + r".*?rou_array!\s*\[(.*?)\]", src, re.S)
+    m = re.search(r"const " + name + r": &'static \[Elem\] = &rou_array!\[(.*?)\]", src, re.S)
+    assert m, name
     return [int(x) for x in re.findall(r"\d+", m.group(1))]
 fwd, rev = arr("ROU_FWD"), arr("ROU_REV")
-go = {f: open("go/"+f).read() for f in
-      ["stark/fri.go","stark/deep_evalu.go","stark/deep_frieval.go","stark/deep_polyext.go","field/babybear/babybear.go"]}
-def has(f, val): assert str(val) in go[f], (f, val)
-# fri.go ROU_REV[4]/[20]/[16]/[12], ROU_FWD[8]
-has("stark/fri.go", rev[4]); has("stark/fri.go", rev[20]); has("stark/fri.go", rev[16]); has("stark/fri.go", rev[12]); has("stark/fri.go", fwd[8])
-has("stark/deep_evalu.go", rev[18])     # friBackOne = ROU_REV[18]
-has("stark/deep_frieval.go", fwd[20])   # rouFwd20 = ROU_FWD[20]
-# NBETA = P - 11
-nbeta = re.search(r"const NBETA[^=]*=\s*Elem::new\(P\s*-\s*(\d+)\)", src)
-beta = int(nbeta.group(1)) if nbeta else 11
-has("stark/deep_polyext.go", P - beta)  # polyExtNBeta literal
-assert re.search(r"Beta\s*=\s*%d\b" % beta, go["field/babybear/babybear.go"]), "babybear Beta"  # nbeta = modulus - Beta (derived)
+assert len(fwd) == len(rev) == 28, (len(fwd), len(rev))
+go = {f: open("go/" + f).read() for f in
+      ["stark/fri.go", "stark/deep_evalu.go", "stark/deep_frieval.go", "stark/deep_polyext.go",
+       "field/babybear/babybear.go"]}
+def assigned(f, name, want):
+    got = re.findall(r"^\s*(?:var\s+)?" + name + r"\s*=\s*big\.NewInt\((\d+)\)", go[f], re.M)
+    assert got == [str(want)], (f, name, got, want)
+assigned("stark/fri.go", "friP", P)
+assigned("stark/fri.go", "friW", rev[4])
+assigned("stark/fri.go", "rouFwd8", fwd[8])
+m = re.search(r"^\s*rouRev\s*=\s*map\[int\]\*big\.Int\{(.*?)^\s*\}", go["stark/fri.go"], re.M | re.S)
+assert m, "rouRev"
+entries = {int(k): int(v) for k, v in re.findall(r"(\d+):\s*big\.NewInt\((\d+)\)", m.group(1))}
+assert entries == {k: rev[k] for k in (20, 16, 12)}, ("rouRev", entries)
+assigned("stark/deep_evalu.go", "friBackOne", rev[18])
+assigned("stark/deep_frieval.go", "rouFwd20", fwd[20])
+beta_src = re.search(r"^const BETA: Elem = Elem::new\((\d+)\);$", src, re.M)
+nbeta_src = re.search(r"^const NBETA: Elem = Elem::new\(P - (\d+)\);$", src, re.M)
+assert beta_src and nbeta_src and beta_src.group(1) == nbeta_src.group(1), "BETA/NBETA in baby_bear.rs"
+beta = int(beta_src.group(1))
+assigned("stark/deep_polyext.go", "polyExtNBeta", P - beta)
+got = re.findall(r"^const Beta\s*=\s*(\d+)$", go["field/babybear/babybear.go"], re.M)
+assert got == [str(beta)], ("babybear Beta", got)
 print("FRI/NBETA constants OK")
 PY
   echo "ok: NBETA + ROU_FWD/ROU_REV FRI constants match risc0 baby_bear.rs"; ok=$((ok+1))
 else
-  echo "skip: FRI/NBETA constant check (risc0 clone missing)"
+  skip "FRI/NBETA constant check (no reference checkout)"
 fi
 
-echo "verify-constants: $ok checks passed"
+echo "verify-constants: $ok checks passed, $skipped skipped"

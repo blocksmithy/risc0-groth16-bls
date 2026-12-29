@@ -70,14 +70,22 @@ extension are used for the FRI/DEEP arithmetic only.
   on-chain.
 - **Native (Rust):** `rust/groth16-bls-verify` verifies the resulting Groth16 proof in the portable wire
   format - the same check an on-chain verifier performs, runnable off-chain. Call `verify_receipt` with
-  the key, control root, claim digest and control ID you expect. `verify_portable` checks the proof
-  only, not what it proves. `rust/plonk-bls-verify` does the same for PLONK proofs, with the same two
-  entry points; there the expected values go in a `Statement`.
+  your pinned key and `Statement::risc0_v3_2_0_ok(image_id, journal)`, which fills in the risc0 v3.2.0
+  control root and control ID and computes the claim digest of a successful run. The library function
+  `verify_portable` checks the proof against the public inputs it is given, not what they say. The
+  `verify_portable` command takes the claim digest it expects as its fourth argument.
+  `rust/plonk-bls-verify` does the same for PLONK proofs, with the same entry points and the pinned
+  key's SHA-256 as `PINNED_VK_SHA256`.
+- **Go:** `groth16bls verify --claim-digest HEX --proof FILE` checks a proof against the same statement
+  and prints it with the SHA-256 of the verifying key used. The key is `--vk FILE` or the active
+  key-set; with `--format plonk` it defaults to the pinned PLONK key.
 
 ## Keys
 
 The verifying key is committed (`go/keys/<key-set>/vk.bin`, 976 bytes), so **verification needs nothing
-extra** - an on-chain verifier and the native Rust verifier already have everything.
+extra** - an on-chain verifier and the native Rust verifier already have everything. `prove` also writes
+`vk.portable.bin` next to the proof, the key that made it; a relying party verifies against the key it
+has pinned, not against that copy.
 
 For **proving**, `groth16bls` ships with a key manifest and fetches the large proving key on first use:
 
@@ -133,6 +141,8 @@ make test             # all tests
 make test-negative    # the single-mutation rejection suite
 make kat              # cross-language known-answer tests
 make verify-constants # re-extract every pinned constant from its upstream source
+make pipeline-e2e     # real seal -> Groth16 (dev key) -> Go + Rust verify
+make pipeline-e2e-plonk COMMONS=commons.bin  # real seal -> PLONK (pinned key) -> Go + Rust verify
 ```
 
 ## Security model
@@ -151,6 +161,19 @@ PLONK replaces the ceremony with the assumption that nobody knows τ behind the 
 parameters - the same assumption phase 1 of the Groth16 ceremonies already makes. `setup` checks the
 parameter file against the pinned `[τ]₂` and checks every point; without `--dev`, `prove` fails closed on
 any verifying key other than the pinned one.
+
+### Soundness level
+
+The circuit checks the `identity_bls` receipt with RISC Zero's FRI parameters: 50 queries, rate 1/4, the
+degree-4 extension of BabyBear, no proof-of-work grinding. The soundness level is that of these parameters:
+
+- about 100 bits under the Reed-Solomon proximity conjecture RISC Zero uses for its published 99 bits;
+- about 47 bits proven, from the list-decoding analysis up to the Johnson bound;
+- about 96 bits for the whole chain from rv32im segments (po2 22) to this receipt, under the same conjecture.
+
+None of these models reaches 128 bits. The outer proof adds the assumptions of its backend: the ceremony for
+Groth16, and for PLONK the hardness of the discrete logarithm behind the Filecoin powers of τ (about 114 bits
+against Cheon's attack).
 
 ## Documents
 

@@ -11,7 +11,8 @@
 
 use bls12_381::{G1Affine, G1Projective, G2Affine, G2Projective, Scalar};
 use groth16_bls_verify::{
-    parse_proof, parse_public, parse_vk, verify, verify_portable, verify_receipt, Error, Statement,
+    parse_proof, parse_public, parse_vk, receipt_claim_ok_digest, verify, verify_portable,
+    verify_receipt, Error, Statement, ALLOWED_CONTROL_ROOT_V3_2_0, BLS_IDENTITY_CONTROL_ID_V3_2_0,
 };
 
 const VK: &[u8] = include_bytes!("../testdata/vk.portable.bin");
@@ -52,6 +53,71 @@ fn statement_v310() -> Statement {
 #[test]
 fn split_matches_real_proof_publics() {
     assert_eq!(parse_public(PUBLIC).unwrap(), statement().public_inputs().unwrap());
+}
+
+/// The exported v3.2.0 constants are the fork's `control_id.rs` values, and the constructor gives the
+/// committed known-answer public file byte for byte.
+#[test]
+fn v3_2_0_constructor_reproduces_the_known_answer() {
+    assert_eq!(ALLOWED_CONTROL_ROOT_V3_2_0, statement().control_root);
+    assert_eq!(BLS_IDENTITY_CONTROL_ID_V3_2_0, statement().control_id);
+    let s = Statement::risc0_v3_2_0(statement().claim_digest);
+    assert_eq!(s, statement());
+    let mut bytes = vec![0, 0, 0, 5, 0, 0, 0, 1];
+    for x in s.public_inputs().unwrap() {
+        let mut b = x.to_bytes();
+        b.reverse();
+        bytes.extend_from_slice(&b);
+    }
+    assert_eq!(bytes, PUBLIC);
+    assert_eq!(verify_receipt(VK, PROOF, &s), Ok(()));
+    // The revoked v3.1.0 ceremony proof is not a proof of any v3.2.0 statement.
+    let old = Statement::risc0_v3_2_0(statement_v310().claim_digest);
+    assert_eq!(verify_receipt(CEREMONY_VK, CEREMONY_PROOF, &old), Err(Error::PairingCheckFailed));
+}
+
+/// The image ID of the fork's `multi_test` guest at risc0 v3.2.0 (`MULTI_TEST_ID`), which made both
+/// seals of the known answers.
+const MULTI_TEST_ID: &str = "32889299d08c20465e62ebcf1f5480d1c2bb0c4e327f1e9bfd76f040896e0101";
+
+/// `receipt_claim_ok_digest` gives the claim digests RISC0 printed for the two seals: the base seal
+/// (empty journal, testdata/identity_bls/journal.bin) and the fork's journal fixture (the 200 bytes
+/// 1, 2, ..., 200).
+#[test]
+fn claim_digest_matches_risc0() {
+    let image_id = hex32(MULTI_TEST_ID);
+    assert_eq!(receipt_claim_ok_digest(image_id, &[]), statement().claim_digest);
+    let journal: Vec<u8> = (1..=200).collect();
+    assert_eq!(
+        receipt_claim_ok_digest(image_id, &journal),
+        hex32("ce35ff6196188b60dbad8f924329910775c4d052734f80748987c343321206c0")
+    );
+    assert_eq!(Statement::risc0_v3_2_0_ok(image_id, &[]), statement());
+    assert_eq!(verify_receipt(VK, PROOF, &Statement::risc0_v3_2_0_ok(image_id, &[])), Ok(()));
+    // Another journal or another image ID is another statement.
+    assert!(verify_receipt(VK, PROOF, &Statement::risc0_v3_2_0_ok(image_id, &[0])).is_err());
+    let mut other_id = image_id;
+    other_id[0] ^= 1;
+    assert!(verify_receipt(VK, PROOF, &Statement::risc0_v3_2_0_ok(other_id, &[])).is_err());
+}
+
+/// A statement made with the v3.2.0 constructor, with its control root or its control ID one bit
+/// off, is refused for the valid proof.
+#[test]
+fn rejects_a_constructed_statement_with_one_bit_of_a_constant_changed() {
+    let made = Statement::risc0_v3_2_0(statement().claim_digest);
+    assert_eq!(verify_receipt(VK, PROOF, &made), Ok(()));
+    for bit in 0..256 {
+        let mut root = made;
+        root.control_root[bit / 8] ^= 1 << (bit % 8);
+        assert_eq!(verify_receipt(VK, PROOF, &root), Err(Error::PairingCheckFailed), "root bit {bit}");
+        let mut id = made;
+        id.control_id[bit / 8] ^= 1 << (bit % 8);
+        assert!(
+            matches!(verify_receipt(VK, PROOF, &id), Err(Error::PairingCheckFailed | Error::BadScalar(_))),
+            "control_id bit {bit}"
+        );
+    }
 }
 
 #[test]

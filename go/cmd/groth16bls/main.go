@@ -7,6 +7,8 @@
 //
 //	setup --dev          compile + INSECURE dev Setup -> write ccs/pk/vk to the keys dir (+DEV marker)
 //	prove --seal s.bin   load keys, prove the seal, write proof.bin + public.bin
+//	verify --claim-digest HEX --proof FILE [--vk FILE]
+//	                     check the proof against the risc0 v3.2.0 statement with that claim digest
 //	circuit-id [--check] print the frozen-circuit fingerprint (sha256 of the R1CS the ceremony keys);
 //	                     --check <pin.json> fails on drift.
 //
@@ -44,7 +46,6 @@ import (
 	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark/backend/groth16"
 	groth16bls "github.com/consensys/gnark/backend/groth16/bls12-381"
-	"github.com/consensys/gnark/backend/witness"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/r1cs"
 	"github.com/consensys/gnark/logger"
@@ -207,6 +208,10 @@ func cmdProve(args []string) {
 		}
 		readFrom(filepath.Join(dir, vkFile), vk)
 		if !*dev {
+			// A key the manifest records as revoked stays refused, whatever the env pin says.
+			if err := checkNotRevoked(sha256Hex(portableVKBytes(vk)), sha256File(filepath.Join(dir, vkFile))); err != nil {
+				die("keys at %s: %v\nrefusing to prove with a revoked key", dir, err)
+			}
 			// FAIL CLOSED against an explicit dir: it must match the ceremony VK pinned in $ENV
 			// (the canonical portable-v2 encoding of THIS vk.bin).
 			want := strings.ToLower(strings.TrimSpace(os.Getenv(ceremonyVKEnv)))
@@ -309,46 +314,155 @@ func cmdProve(args []string) {
 	if _, err := serialize.WritePortablePublic(filepath.Join(*out, serialize.PublicFile), pubWit, nPublic, serialize.NLimbsPerScalarNative); err != nil {
 		die("write %s: %v", serialize.PublicFile, err)
 	}
-	// The VK too, so the out dir is self-contained for an outside verifier.
+	// The VK too: the RISC Zero fork's prover reads it from here to fill the receipt's verifier
+	// parameters. A relying party verifies against the key it pins itself, not this copy.
 	if _, err := serialize.WritePortableVK(filepath.Join(*out, serialize.VKFile), vk.(*groth16bls.VerifyingKey)); err != nil {
 		die("write %s: %v", serialize.VKFile, err)
 	}
 	fmt.Printf("wrote proof.bin/public.bin (gnark) + %s/%s/%s (portable v2) to %s "+
 		"(5 public inputs, risc0 schema, nC=1)\n", serialize.ProofFile, serialize.PublicFile, serialize.VKFile, *out)
+	fmt.Printf("%s here is the key that made the proof (sha256 %s); a relying party verifies against "+
+		"the key it has pinned, not against this copy\n", serialize.VKFile, sha256Hex(portableVKBytes(vk)))
 }
 
-// cmdVerify checks a gnark-native proof.bin against vk.bin + public.bin. RISC0's Groth16Bls
-// verify_integrity shells out to this (same Go-binary contract as prove), so we never duplicate
-// the gnark verifier in Rust. The authoritative on-chain check is the on-chain verifier.
+// cmdVerify checks that a Groth16 proof proves the statement the caller expects: a risc0 v3.2.0
+// identity_bls receipt (the control root and control ID built into this binary) with the claim
+// digest given by --claim-digest. The five public inputs are computed from that statement, not read
+// from the proof's bundle; --public, if given, has to hold the same five values.
+//
+// The verifying key is --vk (a file the caller trusts) or the manifest's key-set (--key, default the
+// active one). Keys from a directory with the INSECURE_DEV marker and keys the manifest records as
+// revoked are refused unless --dev is given.
+//
+// The RISC Zero fork verifies these receipts natively in Rust (risc0/groth16, the same equation as
+// rust/groth16-bls-verify); this command is the stand-alone check for the files `prove` writes.
 func cmdVerify(args []string) {
 	fs := flag.NewFlagSet("verify", flag.ExitOnError)
-	keys := fs.String("keys", "", "keys/component dir (for vk.bin, if --vk not given)")
-	vkPath := fs.String("vk", "", "path to vk.bin (default: <keys>/vk.bin)")
-	proofPath := fs.String("proof", "", "path to proof.bin (gnark-native)")
-	pubPath := fs.String("public", "", "path to public.bin (gnark-native)")
+	claimHex := fs.String("claim-digest", "", "expected ReceiptClaim digest, 64 hex digits as RISC Zero prints it (required)")
+	vkPath := fs.String("vk", "", "verifying key you trust: vk.bin or vk.portable.bin (default: the manifest's key-set)")
+	keySet := fs.String("key", "", "manifest key-set to take the verifying key from (default: the active one)")
+	proofPath := fs.String("proof", "", "proof.portable.bin (the receipt's seal) or the gnark proof.bin (required)")
+	pubPath := fs.String("public", "", "optional public.portable.bin or public.bin; must hold the statement's five inputs")
+	dev := fs.Bool("dev", false, "accept INSECURE dev keys and revoked keys")
 	_ = fs.Parse(args)
-	if *proofPath == "" || *pubPath == "" {
-		die("--proof and --public are required")
+	if *claimHex == "" || *proofPath == "" {
+		die("--claim-digest and --proof are required")
 	}
-	vkp := *vkPath
-	if vkp == "" {
-		vkp = filepath.Join(keysDir(*keys), vkFile)
+	if *vkPath != "" && *keySet != "" {
+		die("give either --vk or --key, not both")
 	}
-
-	vk := groth16.NewVerifyingKey(ecc.BLS12_381)
-	readFrom(vkp, vk)
-	proof := groth16.NewProof(ecc.BLS12_381)
-	readFrom(*proofPath, proof)
-	pubWit, err := witness.New(ecc.BLS12_381.ScalarField())
+	claim, err := parseDigest(*claimHex)
 	if err != nil {
-		die("new witness: %v", err)
+		die("--claim-digest: %v", err)
 	}
-	readFrom(*pubPath, pubWit)
+	st := risc0V320(claim)
+	inputs, err := st.publicInputs()
+	if err != nil {
+		die("%v", err)
+	}
+	st.print(os.Stdout)
 
-	if err := groth16.Verify(proof, vk, pubWit); err != nil {
-		die("VERIFY FAILED: %v", err)
+	vk, source := loadVerifyingKey(*vkPath, *keySet, *dev)
+	fmt.Printf("verifying key: %s\n  sha256 of vk.portable.bin %s\n", source, sha256Hex(portableVKBytes(vk)))
+
+	proofBytes, err := readBounded(*proofPath, serialize.PortableProofSize)
+	if err != nil {
+		die("read proof: %v", err)
 	}
-	fmt.Println("OK: proof verifies against vk + public (5 inputs, risc0 schema)")
+	var proof groth16.Proof
+	switch len(proofBytes) {
+	case serialize.PortableProofSize:
+		proof, err = serialize.DecodePortableProof(proofBytes)
+	case serialize.GnarkProofSize:
+		proof, err = serialize.DecodeGnarkProof(proofBytes)
+	default:
+		err = fmt.Errorf("%d bytes; this circuit's proofs are %d bytes (proof.portable.bin) or %d (gnark proof.bin)",
+			len(proofBytes), serialize.PortableProofSize, serialize.GnarkProofSize)
+	}
+	if err != nil {
+		die("proof %s: %v", *proofPath, err)
+	}
+
+	if *pubPath != "" {
+		pubBytes, err := readBounded(*pubPath, serialize.GnarkPublicSize)
+		if err != nil {
+			die("read public inputs: %v", err)
+		}
+		got, err := decodePublicFile(pubBytes)
+		if err != nil {
+			die("public inputs %s: %v", *pubPath, err)
+		}
+		if err := comparePublic(got, inputs); err != nil {
+			die("%s does not hold the expected statement: %v", *pubPath, err)
+		}
+		fmt.Printf("%s holds the statement's five public inputs\n", *pubPath)
+	}
+
+	pubWit, err := witnessOf(inputs)
+	if err != nil {
+		die("public witness: %v", err)
+	}
+	if err := groth16.Verify(proof, vk, pubWit); err != nil {
+		die("VERIFY FAILED: the proof does not prove this statement under this key: %v", err)
+	}
+	fmt.Println("OK: the Groth16 proof proves this statement under this key")
+}
+
+// loadVerifyingKey returns the Groth16 verifying key for verify and a description of where it came
+// from. A file (--vk) may be vk.bin or vk.portable.bin, told apart by their sizes for this circuit;
+// without --vk the key is the embedded one of a manifest key-set, which Resolve refuses when the
+// key-set is revoked or when there is no active one.
+func loadVerifyingKey(path, keySet string, dev bool) (groth16.VerifyingKey, string) {
+	if path == "" {
+		man, err := keys.Load()
+		if err != nil {
+			die("%v", err)
+		}
+		ks, err := man.Resolve(keySet)
+		if err != nil {
+			die("%v\npass --vk FILE with the verifying key you trust", err)
+		}
+		b, err := ks.VKBytes()
+		if err != nil {
+			die("read embedded vk: %v", err)
+		}
+		vk, err := serialize.DecodeGnarkVK(b)
+		if err != nil {
+			die("embedded vk of key-set %q: %v", ks.Name, err)
+		}
+		if got := sha256Hex(portableVKBytes(vk)); got != ks.VKGateSHA256 {
+			die("embedded vk for key-set %q does not match the manifest\n  want %s\n  got  %s", ks.Name, ks.VKGateSHA256, got)
+		}
+		return vk, fmt.Sprintf("key-set %q from the manifest", ks.Name)
+	}
+
+	data, err := readBounded(path, serialize.GnarkVKSize)
+	if err != nil {
+		die("read verifying key: %v", err)
+	}
+	var vk *groth16bls.VerifyingKey
+	switch len(data) {
+	case serialize.PortableVKSize:
+		vk, err = serialize.DecodePortableVK(data)
+	case serialize.GnarkVKSize:
+		vk, err = serialize.DecodeGnarkVK(data)
+	default:
+		err = fmt.Errorf("%d bytes; this circuit's verifying keys are %d bytes (vk.portable.bin) or %d (gnark vk.bin)",
+			len(data), serialize.PortableVKSize, serialize.GnarkVKSize)
+	}
+	if err != nil {
+		die("verifying key %s: %v", path, err)
+	}
+	if n := len(vk.G1.K) - 1 - len(vk.CommitmentKeys); n != nPublic {
+		die("verifying key %s is for %d public inputs, this circuit has %d", path, n, nPublic)
+	}
+	if err := checkKeyFile(path, data, dev, sha256Hex(portableVKBytes(vk))); err != nil {
+		die("verifying key %s: %v", path, err)
+	}
+	if dev {
+		fmt.Fprintln(os.Stderr, "--dev: the key is not checked against the dev marker or the revoked key-sets")
+	}
+	return vk, fmt.Sprintf("file %s (sha256 %s)", path, sha256Hex(data))
 }
 
 // ---- key-dir helpers ----

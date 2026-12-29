@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -229,32 +230,84 @@ func cmdPlonkProve(args []string) {
 		serialize.ProofFile, serialize.PublicFile, serialize.VKFile, *out)
 }
 
-// cmdPlonkVerify checks a portable proof, by default against the key pinned in this binary.
+// maxPlonkFile bounds what verify reads of a portable PLONK file. The decoders refuse anything but
+// the exact encoding; the bound keeps a huge file from being read into memory first.
+const maxPlonkFile = 1 << 16
+
+// cmdPlonkVerify checks that a portable PLONK proof proves the statement the caller expects: a risc0
+// v3.2.0 identity_bls receipt with the claim digest given by --claim-digest (see cmdVerify). The key
+// is the one pinned in this binary unless --vk names another; a key from a directory with the
+// INSECURE_DEV marker is refused unless --dev is given.
 func cmdPlonkVerify(args []string) {
 	fs := flag.NewFlagSet("verify --format plonk", flag.ExitOnError)
+	claimHex := fs.String("claim-digest", "", "expected ReceiptClaim digest, 64 hex digits as RISC Zero prints it (required)")
 	vkPath := fs.String("vk", "", "path to a vk.portable.bin you trust (default: the pinned key)")
-	proofPath := fs.String("proof", "", "path to proof.portable.bin")
-	pubPath := fs.String("public", "", "path to public.portable.bin")
+	proofPath := fs.String("proof", "", "path to proof.portable.bin (required)")
+	pubPath := fs.String("public", "", "optional public.portable.bin; must hold the statement's five inputs")
+	dev := fs.Bool("dev", false, "accept a key from a directory with the INSECURE_DEV marker")
 	_ = fs.Parse(args)
-	if *proofPath == "" || *pubPath == "" {
-		die("--proof and --public are required")
+	if *claimHex == "" || *proofPath == "" {
+		die("--claim-digest and --proof are required")
 	}
-	var vk []byte
+	claim, err := parseDigest(*claimHex)
+	if err != nil {
+		die("--claim-digest: %v", err)
+	}
+	st := risc0V320(claim)
+	inputs, err := st.publicInputs()
+	if err != nil {
+		die("%v", err)
+	}
+	st.print(os.Stdout)
+
+	_, pinned, err := plonkbls.Pinned()
+	if err != nil {
+		die("%v", err)
+	}
+	pinnedVK, err := plonkbls.PortableVK(pinned)
+	if err != nil {
+		die("%v", err)
+	}
+	vk := pinnedVK
+	source := "the key pinned in this binary"
 	if *vkPath != "" {
-		vk = readBytes(*vkPath)
-	} else {
-		_, pinned, err := plonkbls.Pinned()
+		if vk, err = readBounded(*vkPath, maxPlonkFile); err != nil {
+			die("read verifying key: %v", err)
+		}
+		if err := checkKeyFile(*vkPath, vk, *dev); err != nil {
+			die("verifying key %s: %v", *vkPath, err)
+		}
+		source = "file " + *vkPath
+		if bytes.Equal(vk, pinnedVK) {
+			source += " (the pinned key)"
+		} else {
+			source += " (NOT the pinned key)"
+		}
+	}
+	fmt.Printf("verifying key: %s\n  sha256 of vk.portable.bin %s\n", source, plonkbls.SHA256Hex(vk))
+
+	proof, err := readBounded(*proofPath, maxPlonkFile)
+	if err != nil {
+		die("read proof: %v", err)
+	}
+	if *pubPath != "" {
+		pubBytes, err := readBounded(*pubPath, serialize.GnarkPublicSize)
 		if err != nil {
-			die("%v", err)
+			die("read public inputs: %v", err)
 		}
-		if vk, err = plonkbls.PortableVK(pinned); err != nil {
-			die("%v", err)
+		got, err := decodePublicFile(pubBytes)
+		if err != nil {
+			die("public inputs %s: %v", *pubPath, err)
 		}
+		if err := comparePublic(got, inputs); err != nil {
+			die("%s does not hold the expected statement: %v", *pubPath, err)
+		}
+		fmt.Printf("%s holds the statement's five public inputs\n", *pubPath)
 	}
-	if err := plonkbls.Verify(vk, readBytes(*proofPath), readBytes(*pubPath)); err != nil {
-		die("VERIFY FAILED: %v", err)
+	if err := plonkbls.Verify(vk, proof, portablePublic(inputs)); err != nil {
+		die("VERIFY FAILED: the proof does not prove this statement under this key: %v", err)
 	}
-	fmt.Println("OK: PLONK proof verifies against vk + public (risc0 schema)")
+	fmt.Println("OK: the PLONK proof proves this statement under this key")
 }
 
 // cmdPlonkCircuitID prints the fingerprint of the PLONK circuit; --check compares it with the pin.
@@ -337,12 +390,4 @@ func writeBytes(path string, b []byte) {
 	if err != nil {
 		die("write %s: %v", path, err)
 	}
-}
-
-func readBytes(path string) []byte {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		die("read %s: %v", path, err)
-	}
-	return b
 }

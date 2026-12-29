@@ -20,6 +20,21 @@
 //! computed from it. [`verify_portable`] checks the proof only: it takes the public inputs as given,
 //! so it says nothing about *what* was proven unless the caller compares them itself.
 //!
+//! The circuit leaves the control root and the control ID free, so the statement has to pin them.
+//! [`Statement::risc0_v3_2_0_ok`] builds the statement from the image ID and the journal the caller
+//! expects: the claim digest is [`receipt_claim_ok_digest`] (RISC Zero's
+//! `ReceiptClaim::ok(image_id, journal).digest()`), the control root and control ID are the risc0
+//! v3.2.0 values ([`ALLOWED_CONTROL_ROOT_V3_2_0`], [`BLS_IDENTITY_CONTROL_ID_V3_2_0`]).
+//! [`Statement::risc0_v3_2_0`] takes a claim digest computed elsewhere.
+//!
+//! ```no_run
+//! # fn f(vk: &[u8], seal: &[u8], image_id: [u8; 32], journal: &[u8]) {
+//! use groth16_bls_verify::{verify_receipt, Statement};
+//! let statement = Statement::risc0_v3_2_0_ok(image_id, journal);
+//! verify_receipt(vk, seal, &statement).expect("not a proof of this guest and journal");
+//! # }
+//! ```
+//!
 //! In both cases the caller names the verifying key it trusts. This crate has no default key.
 //!
 //! # A proof is not an identifier
@@ -56,6 +71,8 @@ pub enum Error {
     UnsupportedShape(String),
     PokCheckFailed,
     PairingCheckFailed,
+    /// A verifying-key point is the identity, or the commitment key's two points are dependent.
+    DegenerateKey(&'static str),
 }
 
 /// Parsed portable-v2 verifying key.
@@ -165,7 +182,8 @@ pub fn parse_vk(bytes: &[u8]) -> Result<VerifyingKey, Error> {
         committed.push(idxs);
     }
     r.finish("verifying key")?;
-    Ok(VerifyingKey {
+
+    let vk = VerifyingKey {
         alpha_g1,
         beta_g2,
         gamma_g2,
@@ -173,7 +191,34 @@ pub fn parse_vk(bytes: &[u8]) -> Result<VerifyingKey, Error> {
         ic,
         commitment_keys,
         committed,
-    })
+    };
+    check_key_points(&vk)?;
+    Ok(vk)
+}
+
+/// A key point at the identity takes its term out of the pairing equation. With G and GSigmaNeg
+/// both at the identity the commitment check e(C, GSigmaNeg)·e(PoK, G) = 1 holds for any C and PoK;
+/// with gamma = 1, as in gnark's MPC setup, a key built that way lets other public inputs pass.
+/// A key point at the identity is refused, and G and GSigmaNeg must be independent: GSigmaNeg = ±G
+/// means sigma = ∓1, which the prover then knows. [`parse_vk`] and [`verify`] both run this check,
+/// as the key's fields are public and a key can be built without the parser.
+fn check_key_points(vk: &VerifyingKey) -> Result<(), Error> {
+    let identity = |is: bool, what| if is { Err(Error::DegenerateKey(what)) } else { Ok(()) };
+    identity(bool::from(vk.alpha_g1.is_identity()), "alpha_g1 is the identity")?;
+    identity(bool::from(vk.beta_g2.is_identity()), "beta_g2 is the identity")?;
+    identity(bool::from(vk.gamma_g2.is_identity()), "gamma_g2 is the identity")?;
+    identity(bool::from(vk.delta_g2.is_identity()), "delta_g2 is the identity")?;
+    for k in &vk.ic {
+        identity(bool::from(k.is_identity()), "a K point is the identity")?;
+    }
+    for ck in &vk.commitment_keys {
+        identity(bool::from(ck.g.is_identity()), "pedersen G is the identity")?;
+        identity(bool::from(ck.g_sigma_neg.is_identity()), "pedersen GSigmaNeg is the identity")?;
+        if ck.g_sigma_neg == ck.g || ck.g_sigma_neg == -ck.g {
+            return Err(Error::DegenerateKey("pedersen GSigmaNeg is G or -G"));
+        }
+    }
+    Ok(())
 }
 
 /// parse_proof reads the portable-v2 proof (`proof.portable.bin`, the receipt's seal).
@@ -308,6 +353,7 @@ fn fr_hash(msg: &[u8], dst: &[u8]) -> Scalar {
 /// returning Ok(()) iff gnark's verification equation holds. Like [`verify_portable`] it checks the
 /// proof only: the caller must know that `public` is the statement it expects.
 pub fn verify(vk: &VerifyingKey, proof: &Proof, public: &[Scalar]) -> Result<(), Error> {
+    check_key_points(vk)?;
     let n_c = vk.commitment_keys.len();
     if proof.commitments.len() != n_c
         || proof.commitments_uncompressed.len() != n_c
@@ -401,22 +447,114 @@ pub fn verify(vk: &VerifyingKey, proof: &Proof, public: &[Scalar]) -> Result<(),
     Ok(())
 }
 
+/// `ALLOWED_CONTROL_ROOT` of risc0 v3.2.0 (`risc0/circuit/recursion/src/control_id.rs`), the bytes of
+/// `Digest::as_bytes()`. Public inputs 0 and 1 of every proof of the receipt circuit must be this
+/// digest, split.
+pub const ALLOWED_CONTROL_ROOT_V3_2_0: [u8; 32] =
+    hex_digest("361e9e5b78c94f38bce5bb51b4c8c0464ade2e6b1a57500bb857a33443d0d775");
+
+/// `BLS_IDENTITY_CONTROL_ID` of the BLS fork of risc0 v3.2.0 (tag v3.2.0-bls.1), the control ID of the
+/// `identity_bls` recursion program, as the bytes of `Digest::as_bytes()`. Public input 4 must be this
+/// digest.
+pub const BLS_IDENTITY_CONTROL_ID_V3_2_0: [u8; 32] =
+    hex_digest("b182a24d3d021653422be786870772450d060df2b675058b20e126da17144350");
+
+/// Parses 64 lowercase hex digits at compile time.
+const fn hex_digest(s: &str) -> [u8; 32] {
+    const fn nibble(c: u8) -> u8 {
+        match c {
+            b'0'..=b'9' => c - b'0',
+            b'a'..=b'f' => c - b'a' + 10,
+            _ => panic!("not a lowercase hex digit"),
+        }
+    }
+    let b = s.as_bytes();
+    assert!(b.len() == 64, "a digest is 64 hex digits");
+    let mut out = [0u8; 32];
+    let mut i = 0;
+    while i < 32 {
+        out[i] = (nibble(b[2 * i]) << 4) | nibble(b[2 * i + 1]);
+        i += 1;
+    }
+    out
+}
+
+/// RISC Zero's `tagged_struct` (risc0-binfmt `hash.rs`): SHA-256 of `sha256(tag) ‖ down digests ‖
+/// data words (u32 little-endian) ‖ number of down digests (u16 little-endian)`.
+fn tagged_struct(tag: &str, down: &[[u8; 32]], data: &[u32]) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(Sha256::digest(tag.as_bytes()));
+    for d in down {
+        h.update(d);
+    }
+    for w in data {
+        h.update(w.to_le_bytes());
+    }
+    h.update((down.len() as u16).to_le_bytes());
+    h.finalize().into()
+}
+
+/// The claim digest of a receipt that says: the guest with image ID `image_id` ran, halted with exit
+/// code `Halted(0)`, committed `journal`, and has no assumptions. It equals `risc0-zkvm`'s
+/// `ReceiptClaim::ok(image_id, journal).digest()`:
+///
+/// ```text
+/// ReceiptClaim = tagged_struct("risc0.ReceiptClaim",
+///     [input = 0, pre = image_id, post = SystemState { pc: 0, merkle_root: 0 }, output],
+///     [sys_exit = 0, user_exit = 0])
+/// SystemState  = tagged_struct("risc0.SystemState", [merkle_root], [pc])
+/// output       = tagged_struct("risc0.Output", [sha256(journal), assumptions = 0], [])
+/// ```
+///
+/// `image_id` is the digest's 32 bytes as RISC Zero prints them (`Digest::as_bytes`).
+pub fn receipt_claim_ok_digest(image_id: [u8; 32], journal: &[u8]) -> [u8; 32] {
+    const ZERO: [u8; 32] = [0; 32];
+    let post = tagged_struct("risc0.SystemState", &[ZERO], &[0]);
+    let journal_digest: [u8; 32] = Sha256::digest(journal).into();
+    let output = tagged_struct("risc0.Output", &[journal_digest, ZERO], &[]);
+    tagged_struct("risc0.ReceiptClaim", &[ZERO, image_id, post, output], &[0, 0])
+}
+
 /// What a receipt proves, in RISC0's terms. Each field is the digest's 32 bytes as RISC0 prints them
 /// in hex (`Digest::as_bytes`).
 ///
-/// Every field has to come from the caller, never from whoever delivered the proof.
+/// Every field comes from what the caller expects, not from the party that delivered the proof. For a receipt of
+/// risc0 v3.2.0 use [`Statement::risc0_v3_2_0_ok`] (from the image ID and the journal) or
+/// [`Statement::risc0_v3_2_0`] (from a claim digest); both fill in the two constants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Statement {
     /// `ALLOWED_CONTROL_ROOT` of the RISC0 version the caller accepts.
     pub control_root: [u8; 32],
-    /// The digest of the `ReceiptClaim`. It covers the guest's image ID and the journal, so compute it
-    /// from the image ID the caller expects and the journal it is about to use.
+    /// The digest of the `ReceiptClaim`. A relying party computes it from the image ID it expects and
+    /// the journal it is about to use: [`receipt_claim_ok_digest`], which equals
+    /// `ReceiptClaim::ok(image_id, journal).digest()` in `risc0-zkvm`. That claim says the guest
+    /// halted with exit code `Halted(0)` and has no assumptions. A conditional receipt (with
+    /// assumptions) or any other exit code has another claim digest, so a proof of it does not verify
+    /// for this one.
     pub claim_digest: [u8; 32],
     /// `BLS_IDENTITY_CONTROL_ID` of the BLS fork for that RISC0 version.
     pub control_id: [u8; 32],
 }
 
 impl Statement {
+    /// The statement of a risc0 v3.2.0 `identity_bls` receipt of the guest `image_id` that halted
+    /// with exit code 0, committed `journal` and has no assumptions. **The recommended constructor.**
+    /// The claim digest is [`receipt_claim_ok_digest`]`(image_id, journal)`.
+    pub fn risc0_v3_2_0_ok(image_id: [u8; 32], journal: &[u8]) -> Self {
+        Self::risc0_v3_2_0(receipt_claim_ok_digest(image_id, journal))
+    }
+
+    /// The statement of a risc0 v3.2.0 `identity_bls` receipt with this claim digest:
+    /// [`ALLOWED_CONTROL_ROOT_V3_2_0`] and [`BLS_IDENTITY_CONTROL_ID_V3_2_0`] with `claim_digest`
+    /// (see the field's documentation for how to compute it).
+    pub const fn risc0_v3_2_0(claim_digest: [u8; 32]) -> Self {
+        Self {
+            control_root: ALLOWED_CONTROL_ROOT_V3_2_0,
+            claim_digest,
+            control_id: BLS_IDENTITY_CONTROL_ID_V3_2_0,
+        }
+    }
+
     /// The circuit's five public inputs (PUBLIC_INPUTS.md): `[control_root_low, control_root_high,
     /// claim_digest_low, claim_digest_high, control_id]`. An error if `control_id` is not below the
     /// scalar field's order.
@@ -471,6 +609,18 @@ pub fn verify_portable(vk_bytes: &[u8], proof_bytes: &[u8], public_bytes: &[u8])
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RISC Zero's own known answer for `tagged_struct` (risc0-binfmt `hash.rs`, `test_tagged_struct`).
+    #[test]
+    fn tagged_struct_matches_risc0() {
+        let d1 = tagged_struct("foo", &[], &[1, 2013265920, 3]);
+        let d2 = tagged_struct("bar", &[d1, d1], &[2013265920, 5]);
+        let d3 = tagged_struct("baz", &[d1, d2, d1], &[6, 7, 2013265920, 9, 10]);
+        assert_eq!(
+            d3,
+            hex_digest("9ff20cc6d365efa2af09181772f49013d05cdee6da896851614cae23aa5dd442")
+        );
+    }
 
     // `i + n` wraps to 0 here, which an unchecked addition would take for a valid end.
     #[test]
