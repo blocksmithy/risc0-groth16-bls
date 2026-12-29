@@ -6,7 +6,8 @@ GO      := GOTOOLCHAIN=auto go
 GODIR   := go
 
 .PHONY: all build lint test test-negative kat kat-regen deep-tables diff verify-constants constraints-report \
-	circuit-id circuit-freeze-check prove-e2e pipeline-e2e groth16bls groth16bls-gpu install-groth16bls ceremony
+	circuit-id circuit-freeze-check prove-e2e pipeline-e2e pipeline-e2e-plonk groth16bls groth16bls-gpu \
+	install-groth16bls ceremony
 
 # Install prefix for the groth16bls prover binary (RISC0's shrink_wrap_bls finds it on $PATH).
 PREFIX  ?= $(HOME)/.local/bin
@@ -93,6 +94,10 @@ prove-e2e: ## full compile -> setup -> prove -> verify the real seal Groth16 pro
 
 pipeline-e2e: ## cross-language gate: real seal -> groth16bls(dev) -> native Rust verify (accept + tamper-reject)
 	./tools/pipeline_e2e.sh
+
+pipeline-e2e-plonk: ## PLONK gate with the production key: COMMONS=phase-1 file -> pinned key -> real seal -> Go + Rust verify
+	@test -n "$(COMMONS)" || { echo "set COMMONS to the sealed Filecoin phase-1 file (commons.bin, power 23)"; exit 1; }
+	./tools/pipeline_e2e_plonk.sh "$(COMMONS)"
 
 groth16bls: ## build the CPU BLS Groth16 prover binary (RISC0's shrink_wrap_bls backend)
 	cd $(GODIR) && $(GO) build -o groth16bls ./cmd/groth16bls
