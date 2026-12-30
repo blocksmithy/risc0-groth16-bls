@@ -61,11 +61,11 @@ func NewField(api frontend.API) (*Field, error) {
 
 // --- base field ---
 
-func (e *Field) Add(a, b *Elem) *Elem   { return e.add(a, b) }
-func (e *Field) Sub(a, b *Elem) *Elem   { return e.sub(a, b) }
-func (e *Field) Mul(a, b *Elem) *Elem   { return e.mul(a, b, 0) }
-func (e *Field) Const(v uint64) *Elem   { x := emulated.ValueOf[Base](v); return &x }
-func (e *Field) AssertEq(a, b *Elem)    { e.f.AssertIsEqual(a, b) }
+func (e *Field) Add(a, b *Elem) *Elem { return e.add(a, b) }
+func (e *Field) Sub(a, b *Elem) *Elem { return e.sub(a, b) }
+func (e *Field) Mul(a, b *Elem) *Elem { return e.mul(a, b, 0) }
+func (e *Field) Const(v uint64) *Elem { x := emulated.ValueOf[Base](v); return &x }
+func (e *Field) AssertEq(a, b *Elem)  { e.f.AssertIsEqual(a, b) }
 func (e *Field) MulConst(a *Elem, c *big.Int) *Elem {
 	return e.mulConst(a, c)
 }
@@ -254,8 +254,8 @@ func init() {
 // second 31-bit decomposition of p-1-v cost 32).
 func (e *Field) canonicalBits(v frontend.Variable) []frontend.Variable {
 	bits := e.api.ToBinary(v, canonicalLowBits+canonicalTopBits) // 0 <= v < 2^31, each bit Boolean
-	top := bits[canonicalLowBits:]                                // b27..b30
-	t := e.api.Mul(top[0], top[1], top[2:]...)                    // 1 iff all four are set
+	top := bits[canonicalLowBits:]                               // b27..b30
+	t := e.api.Mul(top[0], top[1], top[2:]...)                   // 1 iff all four are set
 	low27 := e.api.FromBinary(bits[:canonicalLowBits]...)
 	e.api.AssertIsEqual(e.api.Mul(t, low27), 0) // excludes exactly v >= p
 	return bits

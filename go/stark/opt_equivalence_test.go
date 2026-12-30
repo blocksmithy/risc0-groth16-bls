@@ -112,7 +112,7 @@ func (c *optEquivCircuit) Define(api frontend.API) error {
 		coeffU[i] = ing(c.CoeffU[i])
 	}
 
-	f.E4AssertEq(f.E4Mul(a, b), refE4MulP11(ef, a, b))                               // O1
+	f.E4AssertEq(f.E4Mul(a, b), refE4MulP11(ef, a, b))                                // O1
 	f.E4AssertEq(PolyEval(f, coeffs[:16], x), refPolyEvalPowerSum(f, coeffs[:16], x)) // O3, FRI fold size
 	f.E4AssertEq(PolyEval(f, coeffs, x), refPolyEvalPowerSum(f, coeffs, x))           // O3, final-layer size
 	xLift := f.E4From(xb, f.Const(0), f.Const(0), f.Const(0))

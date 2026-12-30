@@ -72,9 +72,9 @@ func TestCanonicalBoundaries(t *testing.T) {
 
 	lowAll := uint64(1)<<canonicalLowBits - 1
 	accept := map[string]uint64{
-		"0":                                      0,
-		"1":                                      1,
-		"p-1 (top4 set, low27 = 0)":              p - 1,
+		"0":                         0,
+		"1":                         1,
+		"p-1 (top4 set, low27 = 0)": p - 1,
 		"top4 clear, low27 all ones (0x07ffffff)": lowAll,
 	}
 	// For each top bit b_j (j = 27..30): that bit clear, the other three set, low27 all ones. These
