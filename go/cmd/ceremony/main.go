@@ -51,8 +51,8 @@ import (
 	"github.com/consensys/gnark/logger"
 	"github.com/rs/zerolog"
 
-	"github.com/pitcon/stark-to-snark-bls/go/serialize"
-	"github.com/pitcon/stark-to-snark-bls/go/stark"
+	"github.com/blocksmithy/risc0-groth16-bls/go/serialize"
+	"github.com/blocksmithy/risc0-groth16-bls/go/stark"
 )
 
 // nQueries MUST match groth16bls (the production circuit). Keep in sync.

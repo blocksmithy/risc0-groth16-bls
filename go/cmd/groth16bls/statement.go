@@ -15,9 +15,9 @@ import (
 	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 	"github.com/consensys/gnark/backend/witness"
 
-	"github.com/pitcon/stark-to-snark-bls/go/keys"
-	"github.com/pitcon/stark-to-snark-bls/go/serialize"
-	"github.com/pitcon/stark-to-snark-bls/go/stark"
+	"github.com/blocksmithy/risc0-groth16-bls/go/keys"
+	"github.com/blocksmithy/risc0-groth16-bls/go/serialize"
+	"github.com/blocksmithy/risc0-groth16-bls/go/stark"
 )
 
 // What `verify` checks a proof against. The circuit binds its five public inputs to the seal but

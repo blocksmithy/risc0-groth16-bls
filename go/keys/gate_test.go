@@ -12,8 +12,8 @@ import (
 	"github.com/consensys/gnark/backend/groth16"
 	groth16bls "github.com/consensys/gnark/backend/groth16/bls12-381"
 
-	"github.com/pitcon/stark-to-snark-bls/go/keys"
-	"github.com/pitcon/stark-to-snark-bls/go/serialize"
+	"github.com/blocksmithy/risc0-groth16-bls/go/keys"
+	"github.com/blocksmithy/risc0-groth16-bls/go/serialize"
 )
 
 // TestGateMatchesEmbeddedVK binds each key-set's vk_gate_sha256 to its committed keys: the embedded

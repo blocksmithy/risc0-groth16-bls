@@ -41,7 +41,7 @@ sha256 `19ad059f0bc70ef0b9d9861bb6fd5d9a1491d8bf6ac285b4d5764ecdb12c169a`). It d
 | | |
 |---|---|
 | Domain | 2²³ (8,388,608) |
-| `scs_sha256` | `183e3dd337d818cc9ba6b73b2a41e0aefba76f25e816057cb95c2fcd90859684` (146,174,056 bytes) |
+| `scs_sha256` | `f492de774e6a598f6103de2c4ec06f4f95087603cc3da96a4523d18a2e26d781` (146,174,064 bytes) |
 | `vk.portable.bin` sha256 | `818286534486c58b9b47e1b3e013c8b912d5fbba26bd7ecc95bea4689ce37f1d` (624 bytes) |
 | `pk.bin` | 1,610,662,904 bytes, uncompressed points so that it loads in seconds |
 

@@ -14,9 +14,9 @@ import (
 	"github.com/consensys/gnark/std/math/emulated"
 	"github.com/rs/zerolog"
 
-	bb "github.com/pitcon/stark-to-snark-bls/go/field/babybear"
-	pbls "github.com/pitcon/stark-to-snark-bls/go/hash/poseidon_bls"
-	"github.com/pitcon/stark-to-snark-bls/go/stark"
+	bb "github.com/blocksmithy/risc0-groth16-bls/go/field/babybear"
+	pbls "github.com/blocksmithy/risc0-groth16-bls/go/hash/poseidon_bls"
+	"github.com/blocksmithy/risc0-groth16-bls/go/stark"
 )
 
 func init() { logger.Set(zerolog.Nop()) } // keep constraints.txt clean (counts only)
