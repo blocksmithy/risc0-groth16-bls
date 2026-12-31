@@ -3,7 +3,7 @@ package stark
 import (
 	"math/big"
 
-	bb "github.com/pitcon/stark-to-snark-bls/go/field/babybear"
+	bb "github.com/blocksmithy/risc0-groth16-bls/go/field/babybear"
 )
 
 // friBackOne is ROU_REV[po2] for the recursion po2=18 (= back_one in verify/mod.rs:326). Validated

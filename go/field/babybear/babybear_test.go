@@ -10,10 +10,10 @@ import (
 )
 
 type fp4OpsCircuit struct {
-	A, B     [4]emulated.Element[Base]
-	Mul      [4]emulated.Element[Base]
-	Add      [4]emulated.Element[Base]
-	Sub      [4]emulated.Element[Base]
+	A, B [4]emulated.Element[Base]
+	Mul  [4]emulated.Element[Base]
+	Add  [4]emulated.Element[Base]
+	Sub  [4]emulated.Element[Base]
 }
 
 func (c *fp4OpsCircuit) Define(api frontend.API) error {

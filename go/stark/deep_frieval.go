@@ -5,7 +5,7 @@ import (
 
 	"github.com/consensys/gnark/frontend"
 
-	bb "github.com/pitcon/stark-to-snark-bls/go/field/babybear"
+	bb "github.com/blocksmithy/risc0-groth16-bls/go/field/babybear"
 )
 
 // rouFwd20 = ROU_FWD[20], the generator of the DEEP evaluation domain (size INV_RATE·tot_cycles =

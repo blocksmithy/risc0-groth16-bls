@@ -23,7 +23,7 @@ import (
 	"regexp"
 	"strconv"
 
-	"github.com/pitcon/stark-to-snark-bls/go/stark"
+	"github.com/blocksmithy/risc0-groth16-bls/go/stark"
 )
 
 const babyBearP = 2013265921

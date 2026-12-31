@@ -16,8 +16,8 @@ import (
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/scs"
 
-	"github.com/pitcon/stark-to-snark-bls/go/field/babybear"
-	"github.com/pitcon/stark-to-snark-bls/go/serialize"
+	"github.com/blocksmithy/risc0-groth16-bls/go/field/babybear"
+	"github.com/blocksmithy/risc0-groth16-bls/go/serialize"
 )
 
 // smallCircuit has the shape of the receipt circuit in small: native public inputs, emulated BabyBear

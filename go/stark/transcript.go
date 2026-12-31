@@ -3,7 +3,7 @@ package stark
 import (
 	"github.com/consensys/gnark/frontend"
 
-	pbls "github.com/pitcon/stark-to-snark-bls/go/hash/poseidon_bls"
+	pbls "github.com/blocksmithy/risc0-groth16-bls/go/hash/poseidon_bls"
 )
 
 // ProtocolInfo context strings committed first into the transcript. 16 bytes each, encoded

@@ -1,9 +1,10 @@
-// The module path is load-bearing and intentionally pinned. gnark derives hint
+// The module path is part of the circuit fingerprint. gnark derives hint
 // identifiers from the Go package path and serializes them into the constraint
-// system, so this exact string is part of the frozen circuit fingerprint
-// (circuit_id.json). Renaming it changes the fingerprint and invalidates
-// any MPC ceremony keyed to it, independently of the GitHub repository name.
-module github.com/pitcon/stark-to-snark-bls/go
+// system, so renaming the module changes ccs_sha256 in circuit_id.json and
+// scs_sha256 in plonkbls/key.json, and a constraint system serialized under the
+// old path no longer solves. The constraints stay the same, and so does the
+// pinned PLONK verifying key.
+module github.com/blocksmithy/risc0-groth16-bls/go
 
 go 1.26.8
 

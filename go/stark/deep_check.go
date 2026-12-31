@@ -3,7 +3,7 @@ package stark
 import (
 	"math/big"
 
-	bb "github.com/pitcon/stark-to-snark-bls/go/field/babybear"
+	bb "github.com/blocksmithy/risc0-groth16-bls/go/field/babybear"
 )
 
 // ComputeCheck reconstructs the DEEP-ALI "check" polynomial value at the query point z from the

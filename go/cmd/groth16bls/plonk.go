@@ -18,9 +18,9 @@ import (
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/scs"
 
-	"github.com/pitcon/stark-to-snark-bls/go/plonkbls"
-	"github.com/pitcon/stark-to-snark-bls/go/serialize"
-	"github.com/pitcon/stark-to-snark-bls/go/stark"
+	"github.com/blocksmithy/risc0-groth16-bls/go/plonkbls"
+	"github.com/blocksmithy/risc0-groth16-bls/go/serialize"
+	"github.com/blocksmithy/risc0-groth16-bls/go/stark"
 )
 
 // The PLONK side of the CLI: the same circuit, seal and public inputs as Groth16, another proof system.

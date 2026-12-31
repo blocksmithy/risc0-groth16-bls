@@ -12,8 +12,8 @@ import (
 
 	"github.com/consensys/gnark/backend/groth16"
 
-	"github.com/pitcon/stark-to-snark-bls/go/plonkbls"
-	"github.com/pitcon/stark-to-snark-bls/go/serialize"
+	"github.com/blocksmithy/risc0-groth16-bls/go/plonkbls"
+	"github.com/blocksmithy/risc0-groth16-bls/go/serialize"
 )
 
 // Known answers. The claim digests are the ones RISC Zero printed when it made the seals (the base

@@ -3,8 +3,8 @@ package stark
 import (
 	"github.com/consensys/gnark/frontend"
 
-	bb "github.com/pitcon/stark-to-snark-bls/go/field/babybear"
-	pbls "github.com/pitcon/stark-to-snark-bls/go/hash/poseidon_bls"
+	bb "github.com/blocksmithy/risc0-groth16-bls/go/field/babybear"
+	pbls "github.com/blocksmithy/risc0-groth16-bls/go/hash/poseidon_bls"
 )
 
 // SealPrefixVars is the parsed seal prefix as native circuit variables - the off-circuit parser

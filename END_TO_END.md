@@ -1,169 +1,164 @@
-# End to end: a RISC Zero program to a verified BLS12-381 Groth16 proof
+# End to end: a RISC Zero program to a verified BLS12-381 proof
 
-> [!CAUTION]
-> This guide uses RISC Zero v3.1.0 and the `small-ceremony-2026-12` key. Both are unsafe: a prover can
-> produce receipts for false statements ([GHSA-2hwm-f3w3-mqh4](https://github.com/risc0/risc0/security/advisories/GHSA-2hwm-f3w3-mqh4)).
-> The key-set is revoked and `groth16bls prove` refuses it, so the steps below no longer run as written.
-> The guide will be updated for RISC Zero v3.2.0 and a new key.
-
-This walks a real RISC Zero guest - the stock `hello-world` example - from execution all the way to a
-BLS12-381 Groth16 proof that verifies, in a single prover call. The proof is in the portable wire
-format, so the same bytes verify on-chain (with a chain's BLS12-381 pairing operations) and off-chain
-(this repo's native Rust verifier).
+This walks a real RISC Zero v3.2.0 guest, the stock `hello-world` example, from execution to a
+BLS12-381 PLONK proof under the pinned production key, and verifies the proof with this repo's Go
+prover and its native Rust verifier. Proof, verifying key and public inputs are in the portable format
+of [docs/PLONK.md](docs/PLONK.md), so the same bytes also verify on-chain with a chain's BLS12-381
+pairing operations.
 
 ```
 guest execution            (RISC Zero)
-  -> succinct receipt      lift + join                 (RISC Zero)
-  -> identity_bls receipt  re-prove with poseidon_bls  (fork: blocksmithy/risc0)
-  -> BLS Groth16 receipt   groth16bls (this repo)      proves the in-circuit STARK verifier
-  -> verify                fork verifier / native Rust / on-chain
+  -> succinct receipt      lift + join                  (RISC Zero)
+  -> identity_bls receipt  re-prove with poseidon_bls   (fork: blocksmithy/risc0)
+  -> PLONK proof           groth16bls --format plonk     proves the in-circuit STARK verifier
+  -> verify                groth16bls verify / native Rust / on-chain
 ```
 
-`ProverOpts::groth16_bls()` drives the whole chain in one call: the fork re-proves the succinct receipt
-with `identity_bls`, then spawns the `groth16bls` prover, and returns a `Groth16Bls` receipt.
+Groth16 proves the same circuit with a key from a trusted-setup ceremony. The risc0 v3.2.0 circuit has
+no ceremony key yet (see the [README](README.md)), so the Groth16 commands run with `--dev` keys, which
+are insecure and meant for local tests. The PLONK key needs no ceremony: it is computed from public
+parameters, and every build of `groth16bls` pins it.
 
 ## Prerequisites
 
-**1. Build the `groth16bls` prover (this repo).** The fork's `shrink_wrap_bls` finds it on `$PATH`, or
-you can point at it with `RISC0_GROTH16_BLS_BIN`.
+**1. Build the prover (this repo).**
 
 ```sh
 make groth16bls            # builds go/groth16bls
-# or: make install-groth16bls   # installs it onto $PATH
 ```
 
-No key handling is needed: on the first non-dev prove, `groth16bls` resolves the active key-set from
-its manifest, downloads the proving key from the ceremony release (SHA-256-verified), and caches it
-under `~/.risc0/groth16-bls/`. The verifying key is already embedded.
-
-**2. Clone the RISC Zero fork** (RISC Zero v3.1.0 plus `poseidon_bls`, `identity_bls`,
-`ReceiptKind::Groth16Bls`, and the `small-ceremony-2026-12` verifying key):
+**2. Make the PLONK keys, once.** `setup` reads the Filecoin powers of tau (phase 1 of the Filecoin
+ceremony, `challenge_19`) from a sealed phase-1 file, `commons.bin`. The `ingest-ptau` tool of
+[blocksmithy/gnark-mpc-ceremony](https://github.com/blocksmithy/gnark-mpc-ceremony) reads the parts it
+needs from the Filecoin download server and writes that file:
 
 ```sh
-git clone --depth 1 -b v3.1.0-bls.3 https://github.com/blocksmithy/risc0
+go install github.com/blocksmithy/gnark-mpc-ceremony/cmd/ingest-ptau@882a74708ccfbd82fd1b260eed93cbfdf41cbabc
+ingest-ptau --power 23 --out commons.bin
+sha256sum commons.bin      # 19ad059f0bc70ef0b9d9861bb6fd5d9a1491d8bf6ac285b4d5764ecdb12c169a
+go/groth16bls setup --format plonk --commons commons.bin
 ```
 
-The fork is a large repository and uses Git LFS; `--depth 1` keeps the checkout to roughly 320 MB.
+`setup` checks the file as [docs/PLONK.md](docs/PLONK.md) describes, writes the keys to
+`~/.risc0/plonk-bls/` and fails if the verifying key it computes is not the pinned one
+(`vk.portable.bin` sha256 `818286534486c58b9b47e1b3e013c8b912d5fbba26bd7ecc95bea4689ce37f1d`).
+`commons.bin` is 2.4 GB; `setup` takes about half an hour and 10 GB of memory.
 
-**3. Drop the `smartcore-ml` example from the examples workspace.** Its git dependency
-`https://github.com/risc0/smartcore.git` no longer exists upstream, so Cargo cannot load the
-`examples/` workspace while that member is listed. Delete the line `"smartcore-ml",` from the
-`members` list in `examples/Cargo.toml`; `hello-world` does not depend on it.
+**3. Clone the RISC Zero fork** (RISC Zero v3.2.0 plus `poseidon_bls` and `identity_bls`):
 
-## Prove and verify the hello-world example
+```sh
+git clone --depth 1 -b v3.2.0-bls.1 https://github.com/blocksmithy/risc0
+```
+
+The fork is a large repository and uses Git LFS; `--depth 1` keeps the checkout small.
+
+## Prove the hello-world example
 
 The fork ships `examples/hello-world`: a guest that proves it knows the factors of 391 without
-revealing them. Three small edits turn its receipt into a BLS12-381 Groth16 receipt and verify it.
+revealing them. One edit makes it write the `identity_bls` seal that `groth16bls` proves.
 
-### 1. Enable the fork's `bls` feature
+### 1. Write the identity_bls seal
 
-In `examples/hello-world/Cargo.toml`, turn on `bls` for `risc0-zkvm`:
-
-```toml
-risc0-zkvm = { path = "../../risc0/zkvm", features = ["bls"] }
-```
-
-The BLS12-381 verifier and the embedded ceremony key are behind this feature. Without it the
-`small_ceremony_2026_12()` call below does not compile, and a `Groth16Bls` receipt fails verification.
-
-### 2. Prove to a BLS Groth16 receipt
-
-In `examples/hello-world/src/lib.rs`, replace the `prove` call so it proves with `groth16_bls` (drop the now-unused `let prover`):
+In `examples/hello-world/src/main.rs`, after the `receipt.verify(...)` call, compress the receipt,
+re-prove it with `identity_bls`, write the seal, and print the claim digest the proof will be checked
+against:
 
 ```rust
-use risc0_zkvm::{default_prover, ExecutorEnv, InnerReceipt, ProverOpts, Receipt};
+use risc0_zkvm::{get_prover_server, sha::Digestible, ProverOpts, ReceiptClaim};
 
-// ...inside multiply():
-let receipt = default_prover()
-    .prove_with_opts(env, MULTIPLY_ELF, &ProverOpts::groth16_bls())
-    .unwrap()
-    .receipt;
+// ...after receipt.verify(MULTIPLY_ID):
+let opts = ProverOpts::succinct();
+let prover = get_prover_server(&opts).unwrap();
+let succinct = prover.compress(&opts, &receipt).unwrap();
+let bls = prover
+    .identity_bls(succinct.inner.succinct().unwrap())
+    .unwrap();
+std::fs::write("seal.bin", bls.get_seal_bytes()).unwrap();
 
-if let InnerReceipt::Groth16Bls(ref g) = receipt.inner {
-    println!("produced a BLS12-381 Groth16 receipt ({}-byte seal)", g.seal.len());
-}
+let claim = ReceiptClaim::ok(MULTIPLY_ID, receipt.journal.bytes.clone());
+println!("claim digest {}", claim.digest());
 ```
 
-### 3. Verify against the ceremony key
+The claim digest is computed from the image ID and the journal, as a verifier would compute it, not
+taken from the receipt.
 
-In `examples/hello-world/src/main.rs`, replace the `receipt.verify(...)` call to install the production
-verifying key and verify. The BLS verifier has no default key (it is ceremony-specific), so the relying
-party installs it explicitly - here, the `small-ceremony-2026-12` key baked into the fork. Those are the
-same bytes as [go/keys/small-ceremony-2026-12/vk.portable.bin](go/keys/small-ceremony-2026-12/vk.portable.bin)
-(SHA-256 `075543f43bec37e983d6e8c7612895675654a2e10ef661fe6046956811d7e412`):
-
-```rust
-use risc0_zkvm::{Groth16BlsReceiptVerifierParameters, VerifierContext};
-
-// ...after obtaining `receipt`:
-let ctx = VerifierContext::default().with_groth16_bls_verifier_parameters(
-    Groth16BlsReceiptVerifierParameters::small_ceremony_2026_12(),
-);
-receipt
-    .verify_with_context(&ctx, MULTIPLY_ID)
-    .expect("BLS Groth16 receipt failed to verify");
-println!("verified the BLS12-381 Groth16 receipt against the small-ceremony-2026-12 key");
-```
-
-A relying party that gets the key from elsewhere passes its bytes to
-`Groth16BlsReceiptVerifierParameters::with_verifying_key(...)` instead.
-
-### 4. Run it
+### 2. Run it
 
 ```sh
 cd examples/hello-world
-RISC0_GROTH16_BLS_BIN=/path/to/go/groth16bls \
-  cargo run --release --features prove
+cargo run --release --features prove
 ```
 
-On the first run the prover pauses with no progress output while it downloads about 2.5 GB (the
-proving key and constraint system) into `~/.risc0/groth16-bls/`. This is the key fetch, not a hang. At
-the roughly 1.2 MB/s the release CDN delivered on 2026-12-12 it takes about half an hour; the download
-only aborts if no data arrives for two minutes. Expected output:
+Expected output:
 
 ```
-produced a BLS12-381 Groth16 receipt (388-byte seal)
 I know the factors of 391, and I can prove it!
-verified the BLS12-381 Groth16 receipt against the small-ceremony-2026-12 key
+claim digest <64 hex digits>
 ```
 
-Measured on 2026-12-13 on a 16-thread laptop CPU, with the keys already cached: the first release build
-of the fork took about 36 minutes and the run itself about 12 minutes, CPU only. Peak memory of a
-single process was about 10 GB.
+### 3. Prove with PLONK
 
-That is the full pipeline: a guest program proven to a BLS12-381 Groth16 receipt and verified, with no
-manual steps between `prove` and a checkable proof.
+```sh
+go/groth16bls prove --format plonk --seal seal.bin --out out
+```
+
+`prove` refuses any key other than the pinned one before it starts. It takes about two minutes and
+16 GB of memory, and writes `proof.portable.bin`, `public.portable.bin` and `vk.portable.bin` to `out/`.
+
+### 4. Verify
+
+With the Go prover, against the statement and the pinned key:
+
+```sh
+go/groth16bls verify --format plonk --claim-digest CLAIM_DIGEST_HEX \
+  --proof out/proof.portable.bin --public out/public.portable.bin
+```
+
+With the native Rust verifier, independent of gnark:
+
+```sh
+cargo run --release --manifest-path rust/plonk-bls-verify/Cargo.toml --bin verify_portable -- \
+  out/vk.portable.bin out/proof.portable.bin out/public.portable.bin CLAIM_DIGEST_HEX
+```
+
+Both add the risc0 v3.2.0 control root and control ID to the claim digest, derive the five public
+inputs from them, and check the proof against those inputs. `verify_portable` refuses a verifying key
+other than the pinned one unless `--any-key` is given.
 
 ## Verifying the proof elsewhere
 
-The receipt's seal is the portable-v2 proof; the same bytes verify two other ways. Either way the
-verifier states what it expects the proof to prove: the claim digest of the receipt, computed from the
-image ID and the journal, together with the risc0 v3.2.0 control root and control ID. A proof checked
-against a file of public inputs that came with it shows that some statement holds, not which one.
+A verifier states what it expects the proof to prove: the claim digest of the receipt, computed from
+the image ID and the journal, together with the risc0 v3.2.0 control root and control ID. A proof
+checked against a file of public inputs that came with it shows that some statement holds, not which
+one.
 
-- **On-chain.** A smart contract checks the proof with the chain's BLS12-381 pairing operations.
-  The proof and verifying key are the `proof.portable.bin` / `vk.portable.bin` byte layout described
-  in [PUBLIC_INPUTS.md](PUBLIC_INPUTS.md). The contract fixes public inputs 0, 1 and 4 to the v3.2.0
+- **On-chain.** A smart contract checks the proof with the chain's BLS12-381 pairing operations. The
+  byte layouts are in [docs/PLONK.md](docs/PLONK.md) and the public inputs in
+  [PUBLIC_INPUTS.md](PUBLIC_INPUTS.md). The contract fixes public inputs 0, 1 and 4 to the v3.2.0
   constants and computes inputs 2 and 3 from `ReceiptClaim::ok(image_id, journal).digest()`.
-- **Native Rust, standalone.** In a program, call
-  `verify_receipt(vk, proof, &Statement::risc0_v3_2_0_ok(image_id, journal))` from
-  `rust/groth16-bls-verify`. From the command line, run the `groth16bls` prover directly on an
-  `identity_bls` seal to emit the portable files, then check them against the claim digest:
+- **Rust library.** `verify_receipt(vk, proof, &Statement::risc0_v3_2_0_ok(image_id, journal))` from
+  `rust/plonk-bls-verify`. `vk` is the verifying key the relying party has pinned, not the copy that
+  came with the proof.
 
-  ```sh
-  groth16bls prove --seal seal.bin --out .
-  cargo run -p groth16-bls-verify --bin verify_portable --release -- \
-    vk.portable.bin proof.portable.bin public.portable.bin CLAIM_DIGEST_HEX
-  ```
+## Groth16 with a dev key
 
-  `vk.portable.bin` in the prover's output is the key that made the proof. A relying party uses
-  the verifying key it has pinned, not the copy that came with the proof.
+For local tests of the Groth16 path, `--dev` makes an insecure key on the spot and proves with it:
+
+```sh
+go/groth16bls setup --dev
+go/groth16bls prove --dev --seal seal.bin --out out-groth16
+cargo run --release --manifest-path rust/groth16-bls-verify/Cargo.toml --bin verify_portable -- \
+  out-groth16/vk.portable.bin out-groth16/proof.portable.bin out-groth16/public.portable.bin CLAIM_DIGEST_HEX
+```
+
+Whoever ran the dev setup can forge proofs under its key. The fork's one-call path,
+`ProverOpts::groth16_bls()`, runs the same Groth16 prover and refuses to run until a ceremony key is
+active.
 
 ## Notes
 
-- There is no active key-set. `small-ceremony-2026-12` is revoked (risc0 GHSA-2hwm-f3w3-mqh4), and so is
-  `small-ceremony-2026-06` (gnark GHSA-3mvx-pp85-pm65; risc0 GHSA-g6qg-9j8p-7j87). Do not use the fork
-  tags that embed them: `v3.1.0-bls.3` and `v3.0.5-bls.1`. `--dev` selects the
-  insecure dev key for local work only. The code is not yet externally audited.
-- For GPU proving, build `groth16bls-gpu` (`make groth16bls-gpu`, ICICLE/CUDA) and the fork picks it up
-  when compiled with `cuda`.
+- There is no active Groth16 key-set. `small-ceremony-2026-12` is revoked (risc0 GHSA-2hwm-f3w3-mqh4),
+  and so is `small-ceremony-2026-06` (gnark GHSA-3mvx-pp85-pm65; risc0 GHSA-g6qg-9j8p-7j87). Do not use
+  the fork tags that embed them: `v3.1.0-bls.3` and `v3.0.5-bls.1`. The code is not yet externally
+  audited.
+- For GPU proving, build `groth16bls-gpu` (`make groth16bls-gpu`, ICICLE/CUDA).

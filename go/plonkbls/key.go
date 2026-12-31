@@ -16,7 +16,7 @@ import (
 	"github.com/consensys/gnark/backend/witness"
 	"github.com/consensys/gnark/constraint"
 
-	"github.com/pitcon/stark-to-snark-bls/go/serialize"
+	"github.com/blocksmithy/risc0-groth16-bls/go/serialize"
 )
 
 // Files of a pinned key, in this package and in the directory Setup's caller writes.

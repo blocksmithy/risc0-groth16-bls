@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math/big"
 
-	bb "github.com/pitcon/stark-to-snark-bls/go/field/babybear"
+	bb "github.com/blocksmithy/risc0-groth16-bls/go/field/babybear"
 )
 
 // polyExtNBeta = NBETA = -11 mod p (the Fp4 reduction constant, X^4 = NBETA), used by the Go-side

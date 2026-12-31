@@ -1,14 +1,14 @@
 # PUBLIC_INPUTS.md - public input layout (authoritative)
 
-This file defines the circuit's public input layout once. Any change is
-breaking: version bump, new VK hash recorded, changelog entry.
+This file defines the circuit's public input layout. Any change to it is breaking: it needs a new
+circuit, a new verifying key and a version bump.
 
 > Status: **IMPLEMENTED.** Wired by `go/stark/claim.go::BindClaim`, composed into
 > `stark/driver.go::VerifyReceipt`. Validated: `TestBindClaimMatchesRisc0Claim` (claim reconstruction ==
 > the claim digest RISC0 printed for the seal, non-circular), `TestVerifyReceiptRejectsWrongPublic` (all 5 inputs bound),
 > `TestReceiptPublicsMatchPlatform`. Constants checked by `make verify-constants`.
 
-## We match RISC0's Groth16 receipt schema exactly - just over BLS12-381 instead of BN254
+## RISC0's Groth16 receipt schema, over BLS12-381 instead of BN254
 
 **Source of truth: RISC0.** `risc0-groth16` `src/verifier.rs::Verifier::new` builds
 the public-input vector `[a0, a1, c0, c1, id_bn254_fr]` via `split_digest`; we reproduce it byte-for-
