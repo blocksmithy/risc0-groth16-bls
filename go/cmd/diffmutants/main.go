@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pitcon/stark-to-snark-bls/go/diffharness"
+	"github.com/blocksmithy/risc0-groth16-bls/go/diffharness"
 )
 
 func main() {

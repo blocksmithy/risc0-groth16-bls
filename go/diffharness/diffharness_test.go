@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pitcon/stark-to-snark-bls/go/stark"
+	"github.com/blocksmithy/risc0-groth16-bls/go/stark"
 )
 
 func baseSeal(t *testing.T) []uint32 {

@@ -14,7 +14,7 @@ import (
 	"github.com/consensys/gnark/frontend/cs/r1cs"
 	"github.com/consensys/gnark/frontend/cs/scs"
 
-	"github.com/pitcon/stark-to-snark-bls/go/stark"
+	"github.com/blocksmithy/risc0-groth16-bls/go/stark"
 )
 
 // CircuitOracle decides seals with a compiled production constraint system (stark.ReceiptTemplate(50)),

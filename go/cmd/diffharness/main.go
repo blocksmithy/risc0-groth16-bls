@@ -20,7 +20,7 @@ import (
 	"github.com/consensys/gnark/logger"
 	"github.com/rs/zerolog"
 
-	"github.com/pitcon/stark-to-snark-bls/go/diffharness"
+	"github.com/blocksmithy/risc0-groth16-bls/go/diffharness"
 )
 
 func main() {
