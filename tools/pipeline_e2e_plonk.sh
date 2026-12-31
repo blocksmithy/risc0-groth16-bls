@@ -35,6 +35,17 @@ b[int(sys.argv[3])] ^= 1
 open(sys.argv[2], "wb").write(b)
 PY
 }
+set_l() { # set_l(src, dst, hex): copy the proof src to dst with its first point, L, replaced by hex (48 bytes)
+    python3 - "$1" "$2" "$3" <<'PY'
+import sys
+b = bytearray(open(sys.argv[1], "rb").read())
+new = bytes.fromhex(sys.argv[3])
+if len(new) != 48 or b[0:48] == new:
+    sys.exit("set_l: the replacement must be 48 bytes and differ from the proof's own L")
+b[0:48] = new
+open(sys.argv[2], "wb").write(b)
+PY
+}
 # must_reject(description, expected-error ERE, command...): the command has to fail, and its output has to
 # name the expected error. A rejection for another reason (a malformed test input, say) fails the gate.
 must_reject() {
@@ -101,14 +112,27 @@ grep -Eq "VERIFY FAILED: .*algebraic relation does not hold" "$TMP/reject.log" \
 must_reject "Rust: another claim digest, matching public-input file" "REJECTED: AlgebraicRelation" \
     "$VERIFY" "$TMP/out/vk.portable.bin" "$TMP/out/proof.portable.bin" "$TMP/public.other.bin" "$OTHER_CLAIM"
 
-step "negative: one proof bit flipped"
-# Offset 40 lies in the first wire commitment L. The flipped encoding is either not a point of the subgroup
-# (refused when the proof is decoded) or another point, which changes the transcript (refused by the check).
-flip "$TMP/out/proof.portable.bin" "$TMP/proof.tampered.bin" 40
-must_reject "Rust: tampered proof" 'REJECTED: (BadPoint\("L"\)|AlgebraicRelation|OpeningFailed)' \
-    "$VERIFY" "$TMP/out/vk.portable.bin" "$TMP/proof.tampered.bin" "$TMP/out/public.portable.bin" "$CLAIM"
-must_reject "Go: tampered proof" "VERIFY FAILED: .*(invalid point|algebraic relation|opening)" \
-    "$TMP/groth16bls" verify --format plonk --claim-digest "$CLAIM" --proof "$TMP/proof.tampered.bin"
+step "negative: the wire commitment L replaced"
+# L is the first 48 bytes of the proof. Three fixed compressed encodings, one per way of refusing it:
+#   x = 1: 1 + 4 is not a square mod p, so no point has this x (refused when the proof is decoded);
+#   x = 4: a curve point outside the order-r subgroup (refused when the proof is decoded);
+#   the G1 generator: a valid point other than L, which changes the transcript (refused by the check).
+L_NO_SQRT=800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001
+L_OFF_GROUP=800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004
+L_GENERATOR=97f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb
+check_l() { # check_l(name, encoding, Go error ERE, Rust error ERE)
+    set_l "$TMP/out/proof.portable.bin" "$TMP/proof.$1.bin" "$2"
+    must_reject "Rust: L = $1" "$4" \
+        "$VERIFY" "$TMP/out/vk.portable.bin" "$TMP/proof.$1.bin" "$TMP/out/public.portable.bin" "$CLAIM"
+    must_reject "Go: L = $1" "$3" \
+        "$TMP/groth16bls" verify --format plonk --claim-digest "$CLAIM" --proof "$TMP/proof.$1.bin"
+}
+check_l no-sqrt "$L_NO_SQRT" "VERIFY FAILED: .*invalid compressed coordinate: square root doesn't exist" \
+    'REJECTED: BadPoint\("L"\)'
+check_l off-group "$L_OFF_GROUP" "VERIFY FAILED: .*invalid point: subgroup check failed" \
+    'REJECTED: BadPoint\("L"\)'
+check_l generator "$L_GENERATOR" "VERIFY FAILED: .*algebraic relation does not hold" \
+    'REJECTED: AlgebraicRelation'
 
 step "negative: a verifying key that is not the pinned one"
 flip "$TMP/out/vk.portable.bin" "$TMP/vk.other.bin" 100

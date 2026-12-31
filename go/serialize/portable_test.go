@@ -14,7 +14,7 @@ import (
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/r1cs"
 
-	"github.com/pitcon/stark-to-snark-bls/go/field/babybear"
+	"github.com/blocksmithy/risc0-groth16-bls/go/field/babybear"
 )
 
 // tinyCommitCircuit is a minimal circuit that (a) takes a NATIVE BLS12-381 public input and

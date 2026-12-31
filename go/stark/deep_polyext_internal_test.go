@@ -10,7 +10,7 @@ import (
 	"github.com/consensys/gnark/std/math/emulated"
 	"github.com/consensys/gnark/test"
 
-	bb "github.com/pitcon/stark-to-snark-bls/go/field/babybear"
+	bb "github.com/blocksmithy/risc0-groth16-bls/go/field/babybear"
 )
 
 // b4 builds an [4]*big.Int from uint64s.

@@ -13,8 +13,8 @@ import (
 	cmpc "github.com/consensys/gnark-crypto/ecc/bls12-381/mpcsetup"
 	mpcsetup "github.com/consensys/gnark/backend/groth16/bls12-381/mpcsetup"
 
-	"github.com/pitcon/stark-to-snark-bls/go/keys"
-	"github.com/pitcon/stark-to-snark-bls/go/plonkbls"
+	"github.com/blocksmithy/risc0-groth16-bls/go/keys"
+	"github.com/blocksmithy/risc0-groth16-bls/go/plonkbls"
 )
 
 // filecoinCommonsSHA256 is the SHA-256 of the sealed phase-1 file used for the Groth16 ceremonies

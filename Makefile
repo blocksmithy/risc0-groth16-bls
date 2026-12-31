@@ -19,7 +19,7 @@ PREFIX  ?= $(HOME)/.local/bin
 # 4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8 (tag v3.2.0-bls.1) leave risc0/circuit, risc0/zkp and
 # control_id.rs unchanged.
 RISC0_CLONE ?= ../risc0-poseidon-bls-3.2.0-dump
-# cargo builds the clone's tests here, never inside the clone (other checkouts read it and must stay clean).
+# cargo builds the clone's tests here, outside the clone, which stays unmodified.
 RISC0_TARGET := $(abspath target/risc0-fork)
 # Logs of the fixture and table dumps, inside the ignored target/ directory of this checkout.
 LOGDIR := $(abspath target/logs)

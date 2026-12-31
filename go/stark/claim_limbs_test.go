@@ -9,7 +9,7 @@ import (
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/test"
 
-	bb "github.com/pitcon/stark-to-snark-bls/go/field/babybear"
+	bb "github.com/blocksmithy/risc0-groth16-bls/go/field/babybear"
 )
 
 // Limb-rebinding negatives for the claim/control public-input binding - the attack shapes of

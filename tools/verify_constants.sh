@@ -20,7 +20,7 @@ skip() { echo "skip: $1"; skipped=$((skipped+1)); }
 # reports the others as skipped.
 RISC0_CLONE="${RISC0_CLONE:-../risc0-poseidon-bls-3.2.0-dump}"
 RISC0_COMMIT=06ebab74a62b2b460b51b4a6d7d726755dfc6b4f
-# cargo builds the clone's tests here, never inside the clone: other checkouts read it and need it clean.
+# cargo builds the clone's tests here, outside the clone, which stays unmodified.
 RISC0_TARGET="${RISC0_TARGET:-$PWD/target/risc0-fork}"
 have_clone=0
 if [ -e "$RISC0_CLONE/.git" ]; then

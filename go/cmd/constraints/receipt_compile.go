@@ -8,8 +8,8 @@ import (
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/r1cs"
 
-	bb "github.com/pitcon/stark-to-snark-bls/go/field/babybear"
-	"github.com/pitcon/stark-to-snark-bls/go/stark"
+	bb "github.com/blocksmithy/risc0-groth16-bls/go/field/babybear"
+	"github.com/blocksmithy/risc0-groth16-bls/go/stark"
 )
 
 // receiptCompileC compiles the FULL top-level verifier (validity + FRI, all 50 queries) to real

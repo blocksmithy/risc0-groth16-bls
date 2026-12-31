@@ -10,7 +10,7 @@ import (
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/test"
 
-	pbls "github.com/pitcon/stark-to-snark-bls/go/hash/poseidon_bls"
+	pbls "github.com/blocksmithy/risc0-groth16-bls/go/hash/poseidon_bls"
 )
 
 // sealDriveCircuit drives the Fiat-Shamir transcript from the parsed real seal prefix: it

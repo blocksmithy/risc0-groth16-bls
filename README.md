@@ -105,7 +105,7 @@ fixed in risc0 v3.2.0). A proof that verifies under this key is not evidence tha
 ran. Do not deploy a verifier with it, and stop relying on any that is deployed.
 
 The circuit now embeds the risc0 v3.2.0 recursion tables: 3,228,905 R1CS constraints (domain 2²²),
-`ccs_sha256` `25c0cbfac0b766d9f55f9d966a9e5a8f8e6cb783c14943830ad81498771c8020`, built against the
+`ccs_sha256` `eb05998d2faf1e52f597bd1d3e84bbeb15217f200fb56e9ab663d18c97d9514a`, built against the
 BLS fork's v3.2.0 branch (control root `361e9e5b…`, control ID `b182a24d…`, see
 [PUBLIC_INPUTS.md](PUBLIC_INPUTS.md)). It has no ceremony key yet; a new ceremony will produce one.
 

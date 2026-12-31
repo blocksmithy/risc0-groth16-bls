@@ -20,8 +20,8 @@ func (c *ingestCircuit) Define(api frontend.API) error {
 		return err
 	}
 	native, el := f.IngestElem(c.V)
-	api.AssertIsEqual(native, c.V)      // native value passes through unchanged
-	f.AssertElemEq(el, &c.WantEmul)     // emulated element is bound to v
+	api.AssertIsEqual(native, c.V)  // native value passes through unchanged
+	f.AssertElemEq(el, &c.WantEmul) // emulated element is bound to v
 	return nil
 }
 
