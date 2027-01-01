@@ -12,14 +12,15 @@ skipped=0
 skip() { echo "skip: $1"; skipped=$((skipped+1)); }
 
 # The reference: a local checkout of the risc0 fork with the fixture-dump instrumentation (see the
-# Makefile), commit 06ebab74a62b2b460b51b4a6d7d726755dfc6b4f of https://github.com/blocksmithy/risc0, i.e.
-# 880a2609aaa2bf222ddf08cdb411be68c5821ed9 (risc0 v3.2.0 + the BLS additions; untagged) plus the dump code.
+# Makefile), tag v3.2.0-bls.1-fixture-dump, commit 66a3a0c6c9fcaafb76842622bcd5e0e48f375563 of
+# https://github.com/blocksmithy/risc0, i.e. 880a2609aaa2bf222ddf08cdb411be68c5821ed9 (risc0 v3.2.0 + the
+# BLS additions) plus the dump code.
 # The fork's tag v3.2.0-bls.1 names 4bd99aefa17cae1fa5e3a099123a2f7e11ecfca8, which leaves risc0/circuit,
 # risc0/zkp and control_id.rs unchanged against 880a2609.
 # Without the checkout the script fails; ALLOW_SKIP=1 runs the checks that need no checkout and
 # reports the others as skipped.
-RISC0_CLONE="${RISC0_CLONE:-../risc0-poseidon-bls-3.2.0-dump}"
-RISC0_COMMIT=06ebab74a62b2b460b51b4a6d7d726755dfc6b4f
+RISC0_CLONE="${RISC0_CLONE:-../risc0}"
+RISC0_COMMIT=66a3a0c6c9fcaafb76842622bcd5e0e48f375563
 # cargo builds the clone's tests here, outside the clone, which stays unmodified.
 RISC0_TARGET="${RISC0_TARGET:-$PWD/target/risc0-fork}"
 have_clone=0

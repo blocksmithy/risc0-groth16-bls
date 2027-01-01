@@ -17,10 +17,10 @@ import (
 
 // risc0ClaimDigest is RISC0's authoritative SHA-256 claim digest for the committed identity_bls
 // seal (the ReceiptClaim digest of the proven receipt), as printed by the fork's
-// dump_identity_bls_fixture ("FIXTURE KAT", risc0 v3.2.0, branch
-// fixture-dump-3.2.0 @ 06ebab74a62b2b460b51b4a6d7d726755dfc6b4f) in the same run that
-// wrote seal.bin. Hardcoded as a self-contained KAT so this test depends on no external file.
-// That branch is the fork commit 880a2609aaa2bf222ddf08cdb411be68c5821ed9 plus the dump code only.
+// dump_identity_bls_fixture ("FIXTURE KAT", risc0 v3.2.0, tag v3.2.0-bls.1-fixture-dump,
+// commit 66a3a0c6c9fcaafb76842622bcd5e0e48f375563) in the same run that wrote seal.bin.
+// Hardcoded as a self-contained KAT, so the test reads no external file. The tag is the fork
+// commit 880a2609aaa2bf222ddf08cdb411be68c5821ed9 plus the dump code.
 // (v3.1.0 seal: c6fa1f400c3a610f31cefbad06493e283ff6c1b50fc6fb9d526be2bc70e94e7f.)
 const risc0ClaimDigest = "f954a01f8b13c8941496294a2f8efff01b4b37a70c0766f436d7d353af0213f7"
 
